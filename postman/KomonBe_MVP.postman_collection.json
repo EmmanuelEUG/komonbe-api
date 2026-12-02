@@ -1,0 +1,249 @@
+{
+  "info": {
+    "_postman_id": "a7f14b60-7f9a-4e20-b6f2-9d7c5801e001",
+    "name": "KomonBe MVP API v1",
+    "description": "Flujo completo de prueba para la API Ktor de KomonBe (Registro global, búsqueda por subtramo, reserva sin cargo anticipado, QR CoDi en conductor y webhook con Push bilateral).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "driverToken", "value": "" },
+    { "key": "passengerToken", "value": "" },
+    { "key": "routeId", "value": "1" },
+    { "key": "bookingId", "value": "1" },
+    { "key": "codiReference", "value": "" },
+    { "key": "departureTimeUtc", "value": "2026-11-28T12:30:00Z" },
+    { "key": "desiredArrivalUtc", "value": "2026-11-28T14:00:00Z" }
+  ],
+  "item": [
+    {
+      "name": "00. Health Check",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/health"
+      }
+    },
+    {
+      "name": "01. Register Driver (Global Email)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.accessToken) pm.collectionVariables.set('driverToken', json.accessToken);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fullName\": \"Emmanuel Urbina\",\n  \"email\": \"emmanuel.urbina@gmail.com\",\n  \"password\": \"Password123!\",\n  \"role\": \"DRIVER\",\n  \"vehicle\": {\n    \"brand\": \"Nissan\",\n    \"model\": \"Versa 2022\",\n    \"plates\": \"ABC-123-D\",\n    \"passengerCapacity\": 4\n  }\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/auth/register"
+      }
+    },
+    {
+      "name": "02. Register Passenger (Global Email)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.accessToken) pm.collectionVariables.set('passengerToken', json.accessToken);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"fullName\": \"Ana López\",\n  \"email\": \"ana.lopez@gmail.com\",\n  \"password\": \"Password123!\",\n  \"role\": \"PASSENGER\",\n  \"vehicle\": null\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/auth/register"
+      }
+    },
+    {
+      "name": "03. Driver Register FCM Token",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{driverToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\"fcmToken\":\"driver_fcm_test_token\"}" },
+        "url": "{{baseUrl}}/api/v1/users/fcm-token"
+      }
+    },
+    {
+      "name": "04. Passenger Register FCM Token",
+      "request": {
+        "method": "PUT",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{passengerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\"fcmToken\":\"passenger_fcm_test_token\"}" },
+        "url": "{{baseUrl}}/api/v1/users/fcm-token"
+      }
+    },
+    {
+      "name": "05. Get My Profile (/users/me)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{driverToken}}" }],
+        "url": "{{baseUrl}}/api/v1/users/me"
+      }
+    },
+    {
+      "name": "06. Preview Route (Driver)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{driverToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"originLat\": 16.7528,\n  \"originLng\": -93.1167,\n  \"destinationLat\": 16.6156,\n  \"destinationLng\": -93.0912\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/routes/preview"
+      }
+    },
+    {
+      "name": "07. Publish Route (Driver)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.id) pm.collectionVariables.set('routeId', json.id);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{driverToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"originName\": \"Parque Central, Tuxtla Gutiérrez\",\n  \"destinationName\": \"Suchiapa Centro, Chiapas\",\n  \"originLat\": 16.7528,\n  \"originLng\": -93.1167,\n  \"destinationLat\": 16.6156,\n  \"destinationLng\": -93.0912,\n  \"departureTime\": \"{{departureTimeUtc}}\",\n  \"availableSeats\": 4\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/routes"
+      }
+    },
+    {
+      "name": "08. Search Sub-Segment Routes (Passenger)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{passengerToken}}" }],
+        "url": {
+          "raw": "{{baseUrl}}/api/v1/routes/search?originLat=16.7300&originLng=-93.1125&destLat=16.6500&destLng=-93.0975&desiredArrivalTime={{desiredArrivalUtc}}&maxWalkMeters=1000&seats=1",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "v1", "routes", "search"],
+          "query": [
+            { "key": "originLat", "value": "16.7300" },
+            { "key": "originLng", "value": "-93.1125" },
+            { "key": "destLat", "value": "16.6500" },
+            { "key": "destLng", "value": "-93.0975" },
+            { "key": "desiredArrivalTime", "value": "{{desiredArrivalUtc}}" },
+            { "key": "maxWalkMeters", "value": "1000" },
+            { "key": "seats", "value": "1" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "09. Reserve Sub-Segment Seat (Passenger)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.bookingId) pm.collectionVariables.set('bookingId', json.bookingId);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{passengerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"routeId\": {{routeId}},\n  \"pickupLat\": 16.7300,\n  \"pickupLng\": -93.1125,\n  \"dropoffLat\": 16.6500,\n  \"dropoffLng\": -93.0975,\n  \"pickupLabel\": \"5a Norte / Plaza Américas\",\n  \"dropoffLabel\": \"Libramiento Sur / Terán\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/bookings"
+      }
+    },
+    {
+      "name": "10. Start Route (Driver -> IN_PROGRESS)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{driverToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": { "mode": "raw", "raw": "{\"status\":\"IN_PROGRESS\"}" },
+        "url": "{{baseUrl}}/api/v1/routes/{{routeId}}/status"
+      }
+    },
+    {
+      "name": "11. Generate CoDi QR on Driver Device",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "const json = pm.response.json();",
+              "if (json.codiReference) pm.collectionVariables.set('codiReference', json.codiReference);"
+            ],
+            "type": "text/javascript"
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Authorization", "value": "Bearer {{driverToken}}" }],
+        "url": "{{baseUrl}}/api/v1/bookings/{{bookingId}}/codi-order"
+      }
+    },
+    {
+      "name": "12. Check Payment Status (On-Demand)",
+      "request": {
+        "method": "GET",
+        "header": [{ "key": "Authorization", "value": "Bearer {{driverToken}}" }],
+        "url": "{{baseUrl}}/api/v1/bookings/{{bookingId}}/payment-status"
+      }
+    },
+    {
+      "name": "13. Webhook api.pey Settlement (PAID + Push Bilateral)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"codiReference\": \"{{codiReference}}\",\n  \"paymentStatus\": \"PAID\",\n  \"providerTransactionId\": \"PEY_TX_998877\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/payments/codi-webhook"
+      }
+    }
+  ]
+}

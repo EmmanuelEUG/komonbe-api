@@ -1,0 +1,144 @@
+package com.upchiapas.komonbe.infrastructure.outbound.payments
+
+import com.upchiapas.komonbe.domain.exception.ExternalGatewayException
+import com.upchiapas.komonbe.domain.model.CodiCharge
+import com.upchiapas.komonbe.domain.port.CodiPaymentPort
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
+import java.security.MessageDigest
+import java.time.Instant
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+
+@Serializable
+private data class PeyChargeRequest(
+    val amount: Double,
+    val currency: String = "MXN",
+    val reference: String,
+    val description: String,
+    @SerialName("webhook_url") val webhookUrl: String,
+)
+
+@Serializable
+private data class PeyChargeResponse(
+    @SerialName("charge_id") val chargeId: String? = null,
+    val reference: String? = null,
+    @SerialName("qr_string") val qrString: String? = null,
+    @SerialName("qr_payload") val qrPayload: String? = null,
+    @SerialName("expires_at") val expiresAt: String? = null,
+)
+
+@Serializable
+private data class BanxicoLocalQrPayload(
+    @SerialName("TYP") val typ: Int = 20,
+    @SerialName("CRY") val cry: String = "MXN",
+    @SerialName("AMO") val amo: Double,
+    @SerialName("DES") val des: String,
+    @SerialName("REF") val ref: String,
+)
+
+/**
+ * CoDi payment adapter integrating api.pey (test or production environment determined by PEY_BASE_URL/PEY_API_KEY).
+ * When PEY_API_KEY is empty in local development, builds a compliant Banxico CoDi JSON QR payload locally.
+ */
+class PeyCodiAdapter(
+    private val httpClient: HttpClient,
+    private val baseUrl: String,
+    private val apiKey: String,
+    private val webhookSecret: String,
+    private val publicBaseUrl: String,
+) : CodiPaymentPort {
+    private val logger = LoggerFactory.getLogger(PeyCodiAdapter::class.java)
+    private val compactJson = Json { encodeDefaults = true }
+
+    override suspend fun createQrCharge(
+        bookingId: Int,
+        routeId: Int,
+        codiReference: String,
+        amountMxn: Double,
+        description: String,
+    ): CodiCharge {
+        if (apiKey.isBlank()) {
+            logger.info("PEY_API_KEY no configurada; generando payload CoDi local para ref={}", codiReference)
+            val qrJson = compactJson.encodeToString(
+                BanxicoLocalQrPayload(
+                    amo = amountMxn,
+                    des = description,
+                    ref = codiReference,
+                ),
+            )
+            return CodiCharge(
+                codiReference = codiReference,
+                qrPayload = qrJson,
+                paymentProvider = "api.pey",
+                expiresAt = Instant.now().plusSeconds(600),
+            )
+        }
+
+        val normalizedBase = baseUrl.trimEnd('/')
+        val webhookUrl = "${publicBaseUrl.trimEnd('/')}/api/v1/payments/codi-webhook"
+
+        val response = try {
+            httpClient.post("$normalizedBase/v1/codi/charges") {
+                contentType(ContentType.Application.Json)
+                header(HttpHeaders.Authorization, "Bearer $apiKey")
+                setBody(
+                    PeyChargeRequest(
+                        amount = amountMxn,
+                        reference = codiReference,
+                        description = description,
+                        webhookUrl = webhookUrl,
+                    ),
+                )
+            }
+        } catch (ex: Exception) {
+            throw ExternalGatewayException("Error de conexión con api.pey: ${ex.message}")
+        }
+
+        if (!response.status.isSuccess()) {
+            throw ExternalGatewayException("api.pey respondió con código ${response.status.value}")
+        }
+
+        val body = response.body<PeyChargeResponse>()
+        val qr = body.qrString ?: body.qrPayload
+            ?: compactJson.encodeToString(BanxicoLocalQrPayload(amo = amountMxn, des = description, ref = codiReference))
+
+        val expires = body.expiresAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
+            ?: Instant.now().plusSeconds(600)
+
+        return CodiCharge(
+            codiReference = body.reference ?: codiReference,
+            qrPayload = qr,
+            paymentProvider = "api.pey",
+            expiresAt = expires,
+        )
+    }
+
+    override fun verifyWebhookSignature(rawBody: String, signatureHeader: String?): Boolean {
+        if (webhookSecret.isBlank()) {
+            return true
+        }
+        val provided = signatureHeader?.trim()?.removePrefix("sha256=") ?: return false
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(webhookSecret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        val digestHex = mac.doFinal(rawBody.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+        return MessageDigest.isEqual(
+            digestHex.lowercase().toByteArray(Charsets.UTF_8),
+            provided.lowercase().toByteArray(Charsets.UTF_8),
+        )
+    }
+}

@@ -1,0 +1,213 @@
+openapi: 3.1.0
+info:
+  title: KomonBe MVP API
+  version: 1.0.0
+  description: >-
+    API REST para carpooling colaborativo sin fines de lucro (KomonBe).
+    Soporta registro global sin restricciones institucionales, búsqueda geoespacial por subtramos,
+    reservas sin pago anticipado (RESERVED), generación de QR CoDi (api.pey) desde el dispositivo del
+    conductor al abordar y notificaciones Push FCM bilaterales sin WebSockets.
+servers:
+  - url: http://localhost:8080
+    description: Servidor local Ktor
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+paths:
+  /health:
+    get:
+      summary: Estado del servidor y adaptadores activos
+      responses:
+        '200':
+          description: Servidor operando correctamente
+  /api/v1/auth/register:
+    post:
+      summary: Registrar conductor o pasajero con cualquier correo válido
+      responses:
+        '201':
+          description: Usuario registrado y token JWT emitido
+        '409':
+          description: Correo duplicado
+  /api/v1/auth/login:
+    post:
+      summary: Iniciar sesión y obtener JWT Bearer
+      responses:
+        '200':
+          description: Sesión iniciada
+        '401':
+          description: Credenciales inválidas
+  /api/v1/users/me:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Perfil actual del usuario autenticado y estadísticas
+      responses:
+        '200':
+          description: Perfil del usuario
+  /api/v1/users/vehicle:
+    put:
+      security:
+        - bearerAuth: []
+      summary: Actualizar datos del vehículo del conductor
+      responses:
+        '200':
+          description: Vehículo actualizado
+  /api/v1/users/fcm-token:
+    put:
+      security:
+        - bearerAuth: []
+      summary: Registrar o limpiar token Push FCM del dispositivo
+      responses:
+        '200':
+          description: Token actualizado
+  /api/v1/routes/preview:
+    post:
+      security:
+        - bearerAuth: []
+      summary: Previsualizar ruta y cálculo colaborativo antes de publicar
+      responses:
+        '200':
+          description: Polilínea y desglose TCO por asiento
+  /api/v1/routes:
+    post:
+      security:
+        - bearerAuth: []
+      summary: Publicar nueva ruta directa (conductor)
+      responses:
+        '201':
+          description: Ruta publicada
+  /api/v1/routes/driver/active:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Rutas activas del conductor con lista de pasajeros reservados/pagados
+      responses:
+        '200':
+          description: Lista de rutas y pasajeros
+  /api/v1/routes/search:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Buscar rutas compatibles con el subtramo subida->bajada del pasajero
+      parameters:
+        - name: originLat
+          in: query
+          required: true
+          schema: { type: number }
+        - name: originLng
+          in: query
+          required: true
+          schema: { type: number }
+        - name: destLat
+          in: query
+          required: true
+          schema: { type: number }
+        - name: destLng
+          in: query
+          required: true
+          schema: { type: number }
+        - name: desiredArrivalTime
+          in: query
+          required: true
+          schema: { type: string }
+        - name: maxWalkMeters
+          in: query
+          required: false
+          schema: { type: integer, default: 500 }
+        - name: seats
+          in: query
+          required: false
+          schema: { type: integer, default: 1 }
+      responses:
+        '200':
+          description: Top 10 rutas compatibles ordenadas por cercanía y horario
+  /api/v1/routes/{routeId}:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Obtener detalle de una ruta por ID
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Detalle de ruta
+  /api/v1/routes/{routeId}/status:
+    patch:
+      security:
+        - bearerAuth: []
+      summary: Cambiar estado de la ruta (IN_PROGRESS / COMPLETED / CANCELLED)
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Estado actualizado
+  /api/v1/bookings:
+    post:
+      security:
+        - bearerAuth: []
+      summary: Reservar asiento para subtramo sin cargo anticipado (RESERVED)
+      responses:
+        '201':
+          description: Reserva creada
+  /api/v1/bookings/passenger/mine:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Listar reservas del pasajero autenticado
+      responses:
+        '200':
+          description: Lista de reservas
+  /api/v1/bookings/{bookingId}/cancel:
+    patch:
+      security:
+        - bearerAuth: []
+      summary: Cancelar reserva antes de abordar restaurando asiento
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Reserva cancelada
+  /api/v1/bookings/{bookingId}/codi-order:
+    post:
+      security:
+        - bearerAuth: []
+      summary: Generar código QR CoDi en el teléfono del conductor al abordar
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '201':
+          description: Orden CoDi y payload QR generados
+  /api/v1/bookings/{bookingId}/payment-status:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Verificar estado del pago CoDi bajo demanda sin WebSockets
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Estado actual del pago
+  /api/v1/payments/codi-webhook:
+    post:
+      summary: Webhook oficial api.pey que confirma PAID y envía Push FCM a conductor y pasajero
+      responses:
+        '200':
+          description: Pago confirmado y notificaciones enviadas
