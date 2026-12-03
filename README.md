@@ -4,8 +4,9 @@ API REST en Kotlin (`JVM 21`) para movilidad colaborativa **KomonBe MVP**:
 - **Registro global:** cualquier correo electrónico válido (`@gmail.com`, etc.), sin restricciones institucionales.
 - **Búsqueda y prorrateo por subtramo (`PostGIS`):** pasajeros abordan y descienden en cualquier punto intermedio de la ruta pagando proporcionalmente ($6.76\text{ MXN/km} \div (\text{asientos}+1) + 10\%$).
 - **Reservas `RESERVED` sin retención previa:** el pasajero aparta asiento gratis y paga al abordar.
-- **QR CoDi (`api.pey`) en dispositivo del conductor:** al subir el pasajero, el conductor genera el QR CoDi (`PENDING_PAYMENT`) y tras el webhook se liquida (`PAID`) disparando **notificaciones bilaterales en tiempo real (WebSocket + Push FCM)**.
-- **WebSocket en tiempo real (`/ws/komonbe`):** canal persistente autenticado por JWT para recibir eventos de reserva/inicio/pago en vivo y retransmitir **monitoreo GPS en tiempo real** del conductor durante rutas `IN_PROGRESS` (`GET /api/v1/routes/{routeId}/live-location`).
+- **QR CoDi (`api.pey`) en dispositivo del conductor:** al subir el pasajero, el conductor genera el QR CoDi (`PENDING_PAYMENT`) y tras el webhook se liquida (`PAID`) disparando **notificaciones bilaterales vía Push FCM**.
+- **Firebase Cloud Messaging (FCM) y Firebase Realtime Database:** las notificaciones en tiempo real se envían por FCM (`FirebaseAdminPushAdapter`) y el monitoreo GPS en vivo durante `IN_PROGRESS` se coordina mediante Firebase Realtime Database (`live_routes/{routeId}`).
+- **WebSocket (`/ws/komonbe`) — Por implementar / Deshabilitado:** la implementación previa de WebSocket (`WebSocketsConfig`, `KtorWebSocketHub`, `RealtimeRoutes`) se conserva desacoplada en el repositorio como módulo *"por implementar"* (`webSocketEnabled = false` en `/health`).
 
 ---
 

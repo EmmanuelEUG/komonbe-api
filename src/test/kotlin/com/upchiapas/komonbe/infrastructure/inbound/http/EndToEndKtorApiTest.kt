@@ -83,6 +83,7 @@ class EndToEndKtorApiTest {
         val health = healthResp.body<HealthResponseDto>()
         assertEquals("UP", health.status)
         assertEquals("memory", health.storageMode)
+        assertEquals(false, health.webSocketEnabled)
 
         // 2. Unauthorized access blocked cleanly with ErrorResponseDto
         val unauthResp = http.get("/api/v1/users/me")

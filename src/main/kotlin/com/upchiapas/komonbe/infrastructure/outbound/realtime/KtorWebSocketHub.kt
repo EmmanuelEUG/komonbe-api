@@ -14,8 +14,10 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
+ * POR IMPLEMENTAR (DESHABILITADO EN RUNTIME):
  * Thread-safe WebSocket connection registry and dispatcher delivering real-time
  * notifications and live driver GPS telemetry per authenticated userId.
+ * Se conserva desacoplado de DI/Application.kt mientras Push + GPS usan Firebase.
  */
 class KtorWebSocketHub : RealtimeEventPort {
     private val logger = LoggerFactory.getLogger(KtorWebSocketHub::class.java)

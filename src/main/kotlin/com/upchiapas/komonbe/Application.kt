@@ -8,7 +8,6 @@ import com.upchiapas.komonbe.config.configureRouting
 import com.upchiapas.komonbe.config.configureSecurity
 import com.upchiapas.komonbe.config.configureSerialization
 import com.upchiapas.komonbe.config.configureStatusPages
-import com.upchiapas.komonbe.config.configureWebSockets
 import io.ktor.server.application.Application
 import io.ktor.server.application.log
 import io.ktor.server.netty.EngineMain
@@ -38,7 +37,7 @@ fun Application.module() {
     configureCors()
     configureLogging()
     configureStatusPages()
-    configureWebSockets()
+    // WebSockets deshabilitados en arranque ("por implementar": reemplazados por Firebase FCM + Realtime DB)
     configureSecurity(appConfig)
     configureDI(appConfig)
     configureRouting(appConfig)

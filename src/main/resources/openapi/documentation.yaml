@@ -196,7 +196,7 @@ paths:
     get:
       security:
         - bearerAuth: []
-      summary: Verificar estado del pago CoDi bajo demanda como respaldo al WebSocket
+      summary: Verificar estado del pago CoDi bajo demanda como respaldo a Push FCM
       parameters:
         - name: bookingId
           in: path
@@ -209,7 +209,7 @@ paths:
     get:
       security:
         - bearerAuth: []
-      summary: Consultar última coordenada GPS del conductor en una ruta en progreso
+      summary: "[POR IMPLEMENTAR / DESHABILITADO] Consultar última coordenada GPS (migrado a Firebase Realtime Database)"
       parameters:
         - name: routeId
           in: path

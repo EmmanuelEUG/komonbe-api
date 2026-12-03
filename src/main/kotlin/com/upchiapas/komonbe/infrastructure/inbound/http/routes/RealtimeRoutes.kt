@@ -28,8 +28,10 @@ private val wsJson = Json {
 }
 
 /**
+ * POR IMPLEMENTAR (DESHABILITADO EN RUNTIME):
  * Registers the JWT-authenticated WebSocket endpoint (/ws/komonbe) for real-time notifications
  * and driver GPS streaming, plus the REST snapshot endpoint for initial map hydration.
+ * Permanece desacoplado de `RoutingConfig.kt` mientras Firebase FCM y Realtime Database cubren el tiempo real.
  */
 fun Route.realtimeRoutes(
     webSocketHub: KtorWebSocketHub,
