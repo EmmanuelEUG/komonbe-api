@@ -3,10 +3,13 @@ package com.upchiapas.komonbe.application.routes
 import com.upchiapas.komonbe.domain.exception.AuthorizationException
 import com.upchiapas.komonbe.domain.exception.NotFoundException
 import com.upchiapas.komonbe.domain.exception.ValidationException
+import com.upchiapas.komonbe.domain.model.RealtimeNotification
 import com.upchiapas.komonbe.domain.model.RouteStatus
 import com.upchiapas.komonbe.domain.model.TripRoute
 import com.upchiapas.komonbe.domain.port.BookingRepositoryPort
+import com.upchiapas.komonbe.domain.port.NoOpRealtimeEventPort
 import com.upchiapas.komonbe.domain.port.PushNotificationPort
+import com.upchiapas.komonbe.domain.port.RealtimeEventPort
 import com.upchiapas.komonbe.domain.port.RouteRepositoryPort
 import com.upchiapas.komonbe.domain.port.UserRepositoryPort
 import kotlinx.coroutines.async
@@ -14,14 +17,15 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 /**
- * Updates route lifecycle status and dispatches Push FCM notifications to booked passengers
- * when the driver starts or cancels the trip.
+ * Updates route lifecycle status and dispatches real-time WebSocket + Push FCM notifications
+ * to booked passengers when the driver starts, completes, or cancels the trip.
  */
 class UpdateRouteStatusUseCase(
     private val routeRepo: RouteRepositoryPort,
     private val bookingRepo: BookingRepositoryPort,
     private val userRepo: UserRepositoryPort,
     private val pushPort: PushNotificationPort,
+    private val realtimePort: RealtimeEventPort = NoOpRealtimeEventPort,
 ) {
     suspend operator fun invoke(routeId: Int, driverId: Int, targetStatus: RouteStatus): TripRoute {
         val existing = routeRepo.findById(routeId)
@@ -34,7 +38,14 @@ class UpdateRouteStatusUseCase(
         validateTransition(existing.status, targetStatus)
         val updated = routeRepo.updateStatus(routeId, targetStatus)
 
-        if (targetStatus == RouteStatus.IN_PROGRESS || targetStatus == RouteStatus.CANCELLED) {
+        if (targetStatus == RouteStatus.COMPLETED || targetStatus == RouteStatus.CANCELLED) {
+            realtimePort.clearRouteLocation(routeId)
+        }
+
+        if (targetStatus == RouteStatus.IN_PROGRESS ||
+            targetStatus == RouteStatus.CANCELLED ||
+            targetStatus == RouteStatus.COMPLETED
+        ) {
             notifyPassengers(updated, targetStatus)
         }
 
@@ -59,14 +70,18 @@ class UpdateRouteStatusUseCase(
 
     private suspend fun notifyPassengers(route: TripRoute, status: RouteStatus) = coroutineScope {
         val bookings = bookingRepo.findActiveBookingsByRouteId(route.id)
-        val (title, body, eventType) = if (status == RouteStatus.IN_PROGRESS) {
-            Triple(
+        val (title, body, eventType) = when (status) {
+            RouteStatus.IN_PROGRESS -> Triple(
                 "¡Tu viaje ha iniciado!",
                 "${route.driverName} salió hacia ${route.destinationName}. Prepárate en tu punto de abordaje.",
                 "TRIP_STARTED",
             )
-        } else {
-            Triple(
+            RouteStatus.COMPLETED -> Triple(
+                "Viaje finalizado",
+                "Llegaste a destino en la ruta ${route.originName} -> ${route.destinationName}.",
+                "TRIP_COMPLETED",
+            )
+            else -> Triple(
                 "Viaje cancelado por el conductor",
                 "La ruta ${route.originName} -> ${route.destinationName} fue cancelada (no se realizaron cargos).",
                 "TRIP_CANCELLED",
@@ -75,18 +90,30 @@ class UpdateRouteStatusUseCase(
 
         bookings.map { booking ->
             async {
-                val passenger = userRepo.findById(booking.passengerId)
-                val token = passenger?.fcmToken
+                val payload = mapOf(
+                    "eventType" to eventType,
+                    "routeId" to route.id.toString(),
+                    "bookingId" to booking.id.toString(),
+                )
+                realtimePort.sendNotificationToUser(
+                    userId = booking.passengerId,
+                    notification = RealtimeNotification(
+                        eventType = eventType,
+                        title = title,
+                        body = body,
+                        routeId = route.id,
+                        bookingId = booking.id,
+                        data = payload,
+                    ),
+                )
+
+                val token = userRepo.findById(booking.passengerId)?.fcmToken
                 if (!token.isNullOrBlank()) {
                     pushPort.sendToDevice(
                         fcmToken = token,
                         title = title,
                         body = body,
-                        data = mapOf(
-                            "eventType" to eventType,
-                            "routeId" to route.id.toString(),
-                            "bookingId" to booking.id.toString(),
-                        ),
+                        data = payload,
                     )
                 }
             }

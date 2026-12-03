@@ -25,4 +25,5 @@ data class HealthResponseDto(
     val googleMapsConfigured: Boolean,
     val apiPeyConfigured: Boolean,
     val firebaseConfigured: Boolean,
+    val webSocketEnabled: Boolean = true,
 )

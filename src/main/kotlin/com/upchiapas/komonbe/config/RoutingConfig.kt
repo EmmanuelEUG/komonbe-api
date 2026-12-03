@@ -11,6 +11,8 @@ import com.upchiapas.komonbe.application.booking.CreateDriverCodiOrderUseCase
 import com.upchiapas.komonbe.application.booking.GetPassengerBookingsUseCase
 import com.upchiapas.komonbe.application.booking.ProcessCodiWebhookUseCase
 import com.upchiapas.komonbe.application.booking.ReserveSeatUseCase
+import com.upchiapas.komonbe.application.realtime.BroadcastDriverLocationUseCase
+import com.upchiapas.komonbe.application.realtime.GetLiveRouteLocationUseCase
 import com.upchiapas.komonbe.application.routes.GetDriverRoutesUseCase
 import com.upchiapas.komonbe.application.routes.GetRouteDetailsUseCase
 import com.upchiapas.komonbe.application.routes.PreviewRouteUseCase
@@ -21,8 +23,10 @@ import com.upchiapas.komonbe.infrastructure.inbound.http.dto.HealthResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.routes.authPublicRoutes
 import com.upchiapas.komonbe.infrastructure.inbound.http.routes.bookingProtectedRoutes
 import com.upchiapas.komonbe.infrastructure.inbound.http.routes.paymentWebhookRoutes
+import com.upchiapas.komonbe.infrastructure.inbound.http.routes.realtimeRoutes
 import com.upchiapas.komonbe.infrastructure.inbound.http.routes.tripRoutes
 import com.upchiapas.komonbe.infrastructure.inbound.http.routes.userProtectedRoutes
+import com.upchiapas.komonbe.infrastructure.outbound.realtime.KtorWebSocketHub
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.auth.authenticate
@@ -56,6 +60,9 @@ fun Application.configureRouting(appConfig: AppConfig) {
     val createDriverCodiOrder by inject<CreateDriverCodiOrderUseCase>()
     val checkPaymentStatus by inject<CheckPaymentStatusUseCase>()
     val processCodiWebhook by inject<ProcessCodiWebhookUseCase>()
+    val webSocketHub by inject<KtorWebSocketHub>()
+    val broadcastDriverLocation by inject<BroadcastDriverLocationUseCase>()
+    val getLiveRouteLocation by inject<GetLiveRouteLocationUseCase>()
 
     routing {
         get("/health") {
@@ -71,6 +78,7 @@ fun Application.configureRouting(appConfig: AppConfig) {
                     googleMapsConfigured = appConfig.googleMapsServerKey.isNotBlank(),
                     apiPeyConfigured = appConfig.peyApiKey.isNotBlank(),
                     firebaseConfigured = firebaseConfigured,
+                    webSocketEnabled = true,
                 ),
             )
         }
@@ -98,6 +106,11 @@ fun Application.configureRouting(appConfig: AppConfig) {
                 getPassengerBookings = getPassengerBookings,
                 createDriverCodiOrder = createDriverCodiOrder,
                 checkPaymentStatus = checkPaymentStatus,
+            )
+            realtimeRoutes(
+                webSocketHub = webSocketHub,
+                broadcastLocation = broadcastDriverLocation,
+                getLiveLocation = getLiveRouteLocation,
             )
         }
     }

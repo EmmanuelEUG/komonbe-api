@@ -11,6 +11,8 @@ import com.upchiapas.komonbe.application.booking.CreateDriverCodiOrderUseCase
 import com.upchiapas.komonbe.application.booking.GetPassengerBookingsUseCase
 import com.upchiapas.komonbe.application.booking.ProcessCodiWebhookUseCase
 import com.upchiapas.komonbe.application.booking.ReserveSeatUseCase
+import com.upchiapas.komonbe.application.realtime.BroadcastDriverLocationUseCase
+import com.upchiapas.komonbe.application.realtime.GetLiveRouteLocationUseCase
 import com.upchiapas.komonbe.application.routes.GetDriverRoutesUseCase
 import com.upchiapas.komonbe.application.routes.GetRouteDetailsUseCase
 import com.upchiapas.komonbe.application.routes.PreviewRouteUseCase
@@ -21,6 +23,7 @@ import com.upchiapas.komonbe.domain.port.BookingRepositoryPort
 import com.upchiapas.komonbe.domain.port.CodiPaymentPort
 import com.upchiapas.komonbe.domain.port.PasswordHasherPort
 import com.upchiapas.komonbe.domain.port.PushNotificationPort
+import com.upchiapas.komonbe.domain.port.RealtimeEventPort
 import com.upchiapas.komonbe.domain.port.RouteRepositoryPort
 import com.upchiapas.komonbe.domain.port.RoutingProviderPort
 import com.upchiapas.komonbe.domain.port.TokenProviderPort
@@ -35,6 +38,7 @@ import com.upchiapas.komonbe.infrastructure.outbound.persistence.InMemoryPersist
 import com.upchiapas.komonbe.infrastructure.outbound.persistence.InMemoryRouteRepository
 import com.upchiapas.komonbe.infrastructure.outbound.persistence.InMemoryUserRepository
 import com.upchiapas.komonbe.infrastructure.outbound.push.FirebaseAdminPushAdapter
+import com.upchiapas.komonbe.infrastructure.outbound.realtime.KtorWebSocketHub
 import com.upchiapas.komonbe.infrastructure.outbound.security.BCryptPasswordHasher
 import com.upchiapas.komonbe.infrastructure.outbound.security.JwtTokenProvider
 import io.ktor.client.HttpClient
@@ -127,6 +131,8 @@ fun buildKomonBeModule(appConfig: AppConfig, httpClient: HttpClient): Module = m
             credentialsPath = appConfig.firebaseCredentialsPath,
         )
     }
+    single { KtorWebSocketHub() }
+    single<RealtimeEventPort> { get<KtorWebSocketHub>() }
 
     // Auth & profile use cases
     factory { RegisterUserUseCase(get(), get(), get()) }
@@ -139,15 +145,19 @@ fun buildKomonBeModule(appConfig: AppConfig, httpClient: HttpClient): Module = m
     factory { PreviewRouteUseCase(get(), get()) }
     factory { PublishRouteUseCase(get(), get(), get()) }
     factory { GetDriverRoutesUseCase(get(), get()) }
-    factory { UpdateRouteStatusUseCase(get(), get(), get(), get()) }
+    factory { UpdateRouteStatusUseCase(get(), get(), get(), get(), get()) }
     factory { SearchRoutesUseCase(get(), get()) }
     factory { GetRouteDetailsUseCase(get()) }
 
+    // Real-time WebSocket & GPS use cases
+    factory { BroadcastDriverLocationUseCase(get(), get(), get()) }
+    factory { GetLiveRouteLocationUseCase(get(), get(), get()) }
+
     // Booking & CoDi payment use cases
-    factory { ReserveSeatUseCase(get(), get(), get()) }
-    factory { CancelReservationUseCase(get(), get(), get()) }
+    factory { ReserveSeatUseCase(get(), get(), get(), get()) }
+    factory { CancelReservationUseCase(get(), get(), get(), get()) }
     factory { GetPassengerBookingsUseCase(get(), get()) }
     factory { CreateDriverCodiOrderUseCase(get(), get()) }
     factory { CheckPaymentStatusUseCase(get()) }
-    factory { ProcessCodiWebhookUseCase(get(), get(), get(), get()) }
+    factory { ProcessCodiWebhookUseCase(get(), get(), get(), get(), get()) }
 }

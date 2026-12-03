@@ -6,7 +6,7 @@ info:
     API REST para carpooling colaborativo sin fines de lucro (KomonBe).
     Soporta registro global sin restricciones institucionales, búsqueda geoespacial por subtramos,
     reservas sin pago anticipado (RESERVED), generación de QR CoDi (api.pey) desde el dispositivo del
-    conductor al abordar y notificaciones Push FCM bilaterales sin WebSockets.
+    conductor al abordar, notificaciones en tiempo real (WebSocket /ws/komonbe + Push FCM) y monitoreo GPS en vivo.
 servers:
   - url: http://localhost:8080
     description: Servidor local Ktor
@@ -196,7 +196,7 @@ paths:
     get:
       security:
         - bearerAuth: []
-      summary: Verificar estado del pago CoDi bajo demanda sin WebSockets
+      summary: Verificar estado del pago CoDi bajo demanda como respaldo al WebSocket
       parameters:
         - name: bookingId
           in: path
@@ -205,6 +205,21 @@ paths:
       responses:
         '200':
           description: Estado actual del pago
+  /api/v1/routes/{routeId}/live-location:
+    get:
+      security:
+        - bearerAuth: []
+      summary: Consultar última coordenada GPS del conductor en una ruta en progreso
+      parameters:
+        - name: routeId
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Última telemetría GPS transmitida
+        '404':
+          description: Aún no hay transmisión GPS activa
   /api/v1/payments/codi-webhook:
     post:
       summary: Webhook oficial api.pey que confirma PAID y envía Push FCM a conductor y pasajero

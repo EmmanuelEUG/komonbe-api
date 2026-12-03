@@ -3,20 +3,24 @@ package com.upchiapas.komonbe.application.booking
 import com.upchiapas.komonbe.domain.exception.AuthorizationException
 import com.upchiapas.komonbe.domain.model.Booking
 import com.upchiapas.komonbe.domain.model.GeoPoint
+import com.upchiapas.komonbe.domain.model.RealtimeNotification
 import com.upchiapas.komonbe.domain.model.UserRole
 import com.upchiapas.komonbe.domain.port.BookingRepositoryPort
+import com.upchiapas.komonbe.domain.port.NoOpRealtimeEventPort
 import com.upchiapas.komonbe.domain.port.PushNotificationPort
+import com.upchiapas.komonbe.domain.port.RealtimeEventPort
 import com.upchiapas.komonbe.domain.port.UserRepositoryPort
 import java.util.Locale
 
 /**
  * Reserves one seat for a passenger sub-segment without prepayment (status RESERVED),
- * atomically decrementing route seats and notifying the driver via FCM push.
+ * atomically decrementing route seats and notifying the driver via WebSocket + FCM push.
  */
 class ReserveSeatUseCase(
     private val userRepo: UserRepositoryPort,
     private val bookingRepo: BookingRepositoryPort,
     private val pushPort: PushNotificationPort,
+    private val realtimePort: RealtimeEventPort = NoOpRealtimeEventPort,
 ) {
     suspend operator fun invoke(
         passengerId: Int,
@@ -46,21 +50,36 @@ class ReserveSeatUseCase(
             dropoffLabel = resolvedDropoffLabel,
         )
 
-        val driver = userRepo.findById(booking.driverId)
-        val driverToken = driver?.fcmToken
+        val amountStr = String.format(Locale.US, "%.2f", booking.amount)
+        val subKmStr = String.format(Locale.US, "%.1f", booking.subDistanceKm())
+        val title = "¡Nuevo pasajero reservó asiento!"
+        val body = "${booking.passengerName} abordará en tu ruta ($subKmStr km • \$$amountStr al subir)."
+        val eventData = mapOf(
+            "eventType" to "NEW_BOOKING_RESERVED",
+            "routeId" to booking.routeId.toString(),
+            "bookingId" to booking.id.toString(),
+            "amount" to amountStr,
+        )
+
+        realtimePort.sendNotificationToUser(
+            userId = booking.driverId,
+            notification = RealtimeNotification(
+                eventType = "NEW_BOOKING_RESERVED",
+                title = title,
+                body = body,
+                routeId = booking.routeId,
+                bookingId = booking.id,
+                data = eventData,
+            ),
+        )
+
+        val driverToken = userRepo.findById(booking.driverId)?.fcmToken
         if (!driverToken.isNullOrBlank()) {
-            val amountStr = String.format(Locale.US, "%.2f", booking.amount)
-            val subKmStr = String.format(Locale.US, "%.1f", booking.subDistanceKm())
             pushPort.sendToDevice(
                 fcmToken = driverToken,
-                title = "¡Nuevo pasajero reservó asiento!",
-                body = "${booking.passengerName} abordará en tu ruta ($subKmStr km • \$$amountStr al subir).",
-                data = mapOf(
-                    "eventType" to "NEW_BOOKING_RESERVED",
-                    "routeId" to booking.routeId.toString(),
-                    "bookingId" to booking.id.toString(),
-                    "amount" to amountStr,
-                ),
+                title = title,
+                body = body,
+                data = eventData,
             )
         }
 
