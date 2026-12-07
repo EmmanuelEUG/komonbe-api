@@ -42,6 +42,8 @@ object DatabaseFactory {
 
     private fun applyIdempotentMigrations() {
         val conn = currentJdbcConnection()
+        if (isRefundSchemaMigrated(conn)) return
+
         val statements = listOf(
             "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS refund_reference VARCHAR(64) UNIQUE",
             "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS refund_qr_payload TEXT",
@@ -60,6 +62,29 @@ object DatabaseFactory {
         )
         conn.createStatement().use { stmt ->
             statements.forEach { sql -> stmt.execute(sql) }
+        }
+    }
+
+    private fun isRefundSchemaMigrated(conn: Connection): Boolean {
+        val checkSql = """
+            SELECT
+                (SELECT COUNT(*) FROM information_schema.columns
+                 WHERE table_schema = 'public' AND table_name = 'bookings'
+                   AND column_name IN ('refund_reference', 'refund_qr_payload', 'refunded_at')) = 3
+                AND COALESCE((SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                              WHERE conrelid = 'public.bookings'::regclass
+                                AND conname = 'bookings_status_check' LIMIT 1), '') LIKE '%REFUND_PENDING%'
+                AND COALESCE((SELECT pg_get_constraintdef(oid) FROM pg_constraint
+                              WHERE conrelid = 'public.bookings'::regclass
+                                AND conname = 'bookings_status_check' LIMIT 1), '') LIKE '%REFUNDED%'
+                AND COALESCE((SELECT indexdef FROM pg_indexes
+                              WHERE schemaname = 'public' AND tablename = 'bookings'
+                                AND indexname = 'uq_active_booking_route_passenger' LIMIT 1), '') LIKE '%REFUND_PENDING%'
+        """.trimIndent()
+        return conn.createStatement().use { stmt ->
+            stmt.executeQuery(checkSql).use { rs ->
+                rs.next() && rs.getBoolean(1)
+            }
         }
     }
 
