@@ -14,8 +14,8 @@ data class CreateContactMessageRequestDto(
 @Serializable
 data class ContactSupportChannelsDto(
     val email: String = "soporte@komonbe.mx",
-    val phone: String = "+529611234567",
-    val whatsappNumber: String = "529611234567",
+    val phone: String = "+529601172632",
+    val whatsappNumber: String = "529601172632",
 )
 
 @Serializable
