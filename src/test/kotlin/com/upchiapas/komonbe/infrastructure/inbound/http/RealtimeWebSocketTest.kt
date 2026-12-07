@@ -7,12 +7,15 @@ import com.upchiapas.komonbe.domain.model.RealtimeNotification
 import com.upchiapas.komonbe.domain.port.BookingRepositoryPort
 import com.upchiapas.komonbe.domain.port.RouteRepositoryPort
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.AuthResponseDto
+import com.upchiapas.komonbe.infrastructure.inbound.http.dto.BookingDto
+import com.upchiapas.komonbe.infrastructure.inbound.http.dto.CodiOrderResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.CreateBookingRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.CreateRouteRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.HealthResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.IncomingWsFrameDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.LiveLocationResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.OutgoingWsFrameDto
+import com.upchiapas.komonbe.infrastructure.inbound.http.dto.PayCodiQrRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.RegisterRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.RegisterVehicleRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.TripRouteResponseDto
@@ -223,6 +226,16 @@ class RealtimeWebSocketTest {
             )
         }
         assertEquals(HttpStatusCode.Created, bookingResp.status)
+        val booking = bookingResp.body<BookingDto>()
+        val codiOrder = client.post("/api/v1/bookings/${booking.bookingId}/codi-order") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+        }.body<CodiOrderResponseDto>()
+        val payResp = client.post("/api/v1/bookings/codi-pay") {
+            header(HttpHeaders.Authorization, "Bearer $passengerToken")
+            contentType(ContentType.Application.Json)
+            setBody(PayCodiQrRequestDto(qrPayload = codiOrder.qrPayload))
+        }
+        assertEquals(HttpStatusCode.OK, payResp.status)
 
         val driverWs = client.webSocketSession("/ws/komonbe") {
             header(HttpHeaders.Authorization, "Bearer $driverToken")

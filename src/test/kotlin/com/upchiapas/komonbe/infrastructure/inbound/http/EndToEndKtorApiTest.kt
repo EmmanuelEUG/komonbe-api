@@ -272,7 +272,7 @@ class EndToEndKtorApiTest {
         assertEquals(HttpStatusCode.Created, rebookResp.status)
         val activeBooking = rebookResp.body<BookingDto>()
 
-        // 11. Driver lists active routes with passenger bookings & starts trip
+        // 11. Driver lists active routes and cannot start IN_PROGRESS before passenger pays CoDi
         val driverActive = http.get("/api/v1/routes/driver/active") {
             header(HttpHeaders.Authorization, "Bearer $driverToken")
         }.body<List<DriverRouteWithBookingsDto>>()
@@ -282,15 +282,14 @@ class EndToEndKtorApiTest {
         assertEquals(activeBooking.bookingId, driverActive.first().passengers.first().bookingId)
         assertEquals("RESERVED", driverActive.first().passengers.first().status)
 
-        val startResp = http.patch("/api/v1/routes/${publishedRoute.id}/status") {
+        val blockedStartBeforeOrder = http.patch("/api/v1/routes/${publishedRoute.id}/status") {
             header(HttpHeaders.Authorization, "Bearer $driverToken")
             contentType(ContentType.Application.Json)
             setBody(UpdateRouteStatusRequestDto("IN_PROGRESS"))
         }
-        assertEquals(HttpStatusCode.OK, startResp.status)
-        assertEquals("IN_PROGRESS", startResp.body<TripRouteResponseDto>().status)
+        assertEquals(HttpStatusCode.Conflict, blockedStartBeforeOrder.status)
 
-        // 12. Driver generates CoDi QR on Driver's phone upon passenger boarding
+        // 12. Driver generates CoDi QR on Driver's phone before starting trip
         val codiOrderResp = http.post("/api/v1/bookings/${activeBooking.bookingId}/codi-order") {
             header(HttpHeaders.Authorization, "Bearer $driverToken")
         }
@@ -298,6 +297,13 @@ class EndToEndKtorApiTest {
         val codiOrder = codiOrderResp.body<CodiOrderResponseDto>()
         assertEquals("PENDING_PAYMENT", codiOrder.status)
         assertEquals("api.pey", codiOrder.paymentProvider)
+
+        val blockedStartPending = http.patch("/api/v1/routes/${publishedRoute.id}/status") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+            contentType(ContentType.Application.Json)
+            setBody(UpdateRouteStatusRequestDto("IN_PROGRESS"))
+        }
+        assertEquals(HttpStatusCode.Conflict, blockedStartPending.status)
 
         // 13. On-demand payment status check before webhook
         val pendingStatus = http.get("/api/v1/bookings/${activeBooking.bookingId}/payment-status") {
@@ -316,7 +322,14 @@ class EndToEndKtorApiTest {
         assertTrue(confirmation.driverNotified)
         assertTrue(confirmation.passengerNotified)
 
-        // 15. Verify final PAID status via manual check & passenger bookings list
+        // 15. Verify final PAID status via manual check, passenger bookings list, and trip start now succeeds
+        val startResp = http.patch("/api/v1/routes/${publishedRoute.id}/status") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+            contentType(ContentType.Application.Json)
+            setBody(UpdateRouteStatusRequestDto("IN_PROGRESS"))
+        }
+        assertEquals(HttpStatusCode.OK, startResp.status)
+        assertEquals("IN_PROGRESS", startResp.body<TripRouteResponseDto>().status)
         val paidStatus = http.get("/api/v1/bookings/${activeBooking.bookingId}/payment-status") {
             header(HttpHeaders.Authorization, "Bearer $passengerToken")
         }.body<PaymentStatusResponseDto>()

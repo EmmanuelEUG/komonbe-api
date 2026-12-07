@@ -38,17 +38,7 @@ class UpdateRouteStatusUseCase(
         }
 
         validateTransition(existing.status, targetStatus)
-        if (targetStatus == RouteStatus.CANCELLED) {
-            val unrefundedPaid = bookingRepo.findActiveBookingsByRouteId(routeId).any {
-                it.status == BookingStatus.PAID || it.status == BookingStatus.REFUND_PENDING
-            }
-            if (unrefundedPaid) {
-                throw ConflictException(
-                    message = "Hay pasajeros con pago CoDi acreditado. Genera y paga su QR de reembolso antes de cancelar la ruta.",
-                    code = "PAID_BOOKINGS_REQUIRE_REFUND",
-                )
-            }
-        }
+        validateBookingsForTransition(routeId, targetStatus)
         val updated = routeRepo.updateStatus(routeId, targetStatus)
 
         if (targetStatus == RouteStatus.COMPLETED || targetStatus == RouteStatus.CANCELLED) {
@@ -78,6 +68,37 @@ class UpdateRouteStatusUseCase(
                 message = "No es posible cambiar la ruta de estado $current a $target",
                 code = "INVALID_STATUS_TRANSITION",
             )
+        }
+    }
+
+    private suspend fun validateBookingsForTransition(routeId: Int, targetStatus: RouteStatus) {
+        if (targetStatus != RouteStatus.CANCELLED && targetStatus != RouteStatus.IN_PROGRESS) return
+        val bookings = bookingRepo.findActiveBookingsByRouteId(routeId)
+
+        if (targetStatus == RouteStatus.CANCELLED) {
+            val hasUnrefundedPaid = bookings.any {
+                it.status == BookingStatus.PAID || it.status == BookingStatus.REFUND_PENDING
+            }
+            if (hasUnrefundedPaid) {
+                throw ConflictException(
+                    message = "Hay pasajeros con pago CoDi acreditado. Genera y paga su QR de reembolso antes de cancelar la ruta.",
+                    code = "PAID_BOOKINGS_REQUIRE_REFUND",
+                )
+            }
+        }
+
+        if (targetStatus == RouteStatus.IN_PROGRESS) {
+            val hasUnpaidActiveBooking = bookings.any {
+                it.status == BookingStatus.RESERVED ||
+                    it.status == BookingStatus.PENDING_PAYMENT ||
+                    it.status == BookingStatus.REFUND_PENDING
+            }
+            if (hasUnpaidActiveBooking) {
+                throw ConflictException(
+                    message = "Todos los pasajeros con reserva activa deben completar su pago CoDi antes de iniciar el viaje.",
+                    code = "UNPAID_BOOKINGS_REQUIRE_PAYMENT",
+                )
+            }
         }
     }
 
