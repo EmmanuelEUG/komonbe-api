@@ -111,4 +111,42 @@ class BookingAndCodiFlowUseCaseTest {
         coVerify(exactly = 1) { pushPort.sendToDevice("drv_tok", any(), any(), match { it["eventType"] == "PAYMENT_RECEIVED_DRIVER" }) }
         coVerify(exactly = 1) { pushPort.sendToDevice("pax_tok", any(), any(), match { it["eventType"] == "PAYMENT_CONFIRMED_PASSENGER" }) }
     }
+
+    @Test
+    fun `should generate passenger refund QR and settle REFUNDED when driver scans it`() = runBlocking {
+        val paid = sampleBooking(BookingStatus.PAID)
+        val refundPending = paid.copy(
+            status = BookingStatus.REFUND_PENDING,
+            refundReference = "RMB-20261207-0045",
+            refundQrPayload = "https://komonbe/sandbox/codi/refund?ref=RMB-20261207-0045&sig=ok",
+        )
+        val refunded = refundPending.copy(status = BookingStatus.REFUNDED, refundedAt = Instant.now())
+        val charge = CodiCharge(
+            codiReference = "RMB-20261207-0045",
+            qrPayload = "https://komonbe/sandbox/codi/refund?ref=RMB-20261207-0045&sig=ok",
+            paymentProvider = "api.pey",
+            expiresAt = Instant.now().plusSeconds(600),
+        )
+        val createRefundQrUseCase = CreateRefundQrUseCase(bookingRepo, codiPort)
+        val payRefundByQrUseCase = PayRefundByCodiQrUseCase(bookingRepo, userRepo, codiPort, webhookUseCase)
+
+        coEvery { bookingRepo.findById(45) } returns paid
+        coEvery { codiPort.createRefundQrCharge(45, 12, any(), 18.59, any()) } returns charge
+        coEvery { bookingRepo.saveRefundOrder(45, "RMB-20261207-0045", charge.qrPayload) } returns refundPending
+
+        val (pendingBooking, refundCharge) = createRefundQrUseCase(bookingId = 45, requesterId = 2)
+        assertEquals(BookingStatus.REFUND_PENDING, pendingBooking.status)
+        assertEquals("RMB-20261207-0045", refundCharge.codiReference)
+
+        coEvery { userRepo.findById(1) } returns User(1, "Emmanuel", "e@gmail.com", "h", UserRole.DRIVER, fcmToken = "drv_tok")
+        coEvery { userRepo.findById(2) } returns User(2, "Ana López", "a@gmail.com", "h", UserRole.PASSENGER, fcmToken = "pax_tok")
+        every { codiPort.verifySandboxSignature("RMB-20261207-0045", "ok") } returns true
+        coEvery { bookingRepo.findByRefundReference("RMB-20261207-0045") } returns refundPending
+        coEvery { bookingRepo.markRefunded(45, any(), any()) } returns refunded
+        coEvery { pushPort.sendToDevice(any(), any(), any(), any()) } returns true
+
+        val result = payRefundByQrUseCase.payFromDriverScanner(driverId = 1, rawQrPayload = refundCharge.qrPayload)
+        assertEquals(BookingStatus.REFUNDED, result.status)
+        coVerify(exactly = 1) { pushPort.sendToDevice("pax_tok", any(), any(), match { it["eventType"] == "REFUND_COMPLETED_PASSENGER" }) }
+    }
 }

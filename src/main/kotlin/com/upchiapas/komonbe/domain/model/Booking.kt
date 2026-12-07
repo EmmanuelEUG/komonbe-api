@@ -9,6 +9,8 @@ enum class BookingStatus {
     RESERVED,
     PENDING_PAYMENT,
     PAID,
+    REFUND_PENDING,
+    REFUNDED,
     FAILED,
     CANCELLED,
 }
@@ -35,11 +37,14 @@ data class Booking(
     val status: BookingStatus = BookingStatus.RESERVED,
     val codiReference: String? = null,
     val codiQrPayload: String? = null,
+    val refundReference: String? = null,
+    val refundQrPayload: String? = null,
     val providerTransactionId: String? = null,
     val estimatedPickupTime: Instant,
     val estimatedDropoffTime: Instant,
     val createdAt: Instant = Instant.now(),
     val paidAt: Instant? = null,
+    val refundedAt: Instant? = null,
 ) {
     /** Exact distance traveled by the passenger formatted in kilometers rounded to 2 decimals. */
     fun subDistanceKm(): Double = kotlin.math.round((subDistanceMeters / 1000.0) * 100.0) / 100.0

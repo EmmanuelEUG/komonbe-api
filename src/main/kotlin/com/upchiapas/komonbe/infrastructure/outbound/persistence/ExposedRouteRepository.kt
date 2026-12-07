@@ -128,8 +128,10 @@ class ExposedRouteRepository : RouteRepositoryPort {
                 COALESCE(b.pickup_label, '') AS pickup_label,
                 COALESCE(b.dropoff_label, '') AS dropoff_label,
                 b.sub_distance_meters, b.driver_contribution, b.service_fee, b.amount,
-                b.status, b.codi_reference, b.codi_qr_payload, b.provider_tx_id,
-                b.created_at, b.paid_at,
+                b.status, b.codi_reference, b.codi_qr_payload,
+                b.refund_reference, b.refund_qr_payload,
+                b.provider_tx_id,
+                b.created_at, b.paid_at, b.refunded_at,
                 (r.departure_time + (ST_LineLocatePoint(r.route_line, b.pickup_point) * r.duration_seconds) * INTERVAL '1 second') AS est_pickup,
                 (r.departure_time + (ST_LineLocatePoint(r.route_line, b.dropoff_point) * r.duration_seconds) * INTERVAL '1 second') AS est_dropoff
             FROM bookings b
@@ -138,7 +140,7 @@ class ExposedRouteRepository : RouteRepositoryPort {
             JOIN users d ON d.id = r.driver_id
             JOIN vehicles v ON v.driver_id = r.driver_id
             WHERE b.route_id = ?
-              AND b.status NOT IN ('CANCELLED', 'FAILED')
+              AND b.status NOT IN ('CANCELLED', 'FAILED', 'REFUNDED')
             ORDER BY b.created_at ASC
         """.trimIndent()
 
@@ -306,11 +308,14 @@ class ExposedRouteRepository : RouteRepositoryPort {
         status = BookingStatus.valueOf(getString("status")),
         codiReference = getString("codi_reference"),
         codiQrPayload = getString("codi_qr_payload"),
+        refundReference = getString("refund_reference"),
+        refundQrPayload = getString("refund_qr_payload"),
         providerTransactionId = getString("provider_tx_id"),
         estimatedPickupTime = getTimestamp("est_pickup").toInstant(),
         estimatedDropoffTime = getTimestamp("est_dropoff").toInstant(),
         createdAt = getTimestamp("created_at").toInstant(),
         paidAt = getTimestamp("paid_at")?.toInstant(),
+        refundedAt = getTimestamp("refunded_at")?.toInstant(),
     )
 
     companion object {

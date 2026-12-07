@@ -18,9 +18,12 @@ object BookingsTable : IntIdTable("bookings") {
     val serviceFee = decimal("service_fee", 10, 2)
     val codiReference = varchar("codi_reference", 64).nullable()
     val codiQrPayload = text("codi_qr_payload").nullable()
+    val refundReference = varchar("refund_reference", 64).nullable()
+    val refundQrPayload = text("refund_qr_payload").nullable()
     val providerTxId = varchar("provider_tx_id", 120).nullable()
     val amount = decimal("amount", 10, 2)
     val status = enumerationByName<BookingStatus>("status", 25)
     val createdAt = timestamp("created_at").defaultExpression(CurrentTimestamp)
     val paidAt = timestamp("paid_at").nullable()
+    val refundedAt = timestamp("refunded_at").nullable()
 }

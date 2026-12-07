@@ -49,7 +49,8 @@ class InMemoryRouteRepository(
                         .filter {
                             it.routeId == route.id &&
                                 it.status != BookingStatus.CANCELLED &&
-                                it.status != BookingStatus.FAILED
+                                it.status != BookingStatus.FAILED &&
+                                it.status != BookingStatus.REFUNDED
                         }
                         .sortedBy { it.createdAt }
                     DriverRouteWithBookings(route = route, bookings = routeBookings)

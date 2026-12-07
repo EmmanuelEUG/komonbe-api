@@ -48,7 +48,12 @@ class InMemoryBookingRepository(
         val duplicateActive = store.bookings.values.any {
             it.routeId == routeId &&
                 it.passengerId == passengerId &&
-                it.status in setOf(BookingStatus.RESERVED, BookingStatus.PENDING_PAYMENT, BookingStatus.PAID)
+                it.status in setOf(
+                    BookingStatus.RESERVED,
+                    BookingStatus.PENDING_PAYMENT,
+                    BookingStatus.PAID,
+                    BookingStatus.REFUND_PENDING,
+                )
         }
         if (duplicateActive) {
             throw ConflictException(
@@ -116,6 +121,10 @@ class InMemoryBookingRepository(
         store.bookings.values.firstOrNull { it.codiReference == codiReference }
     }
 
+    override suspend fun findByRefundReference(refundReference: String): Booking? = store.lock.withLock {
+        store.bookings.values.firstOrNull { it.refundReference == refundReference }
+    }
+
     override suspend fun findByPassengerId(passengerId: Int): List<Booking> = store.lock.withLock {
         store.bookings.values
             .filter { it.passengerId == passengerId }
@@ -143,16 +152,7 @@ class InMemoryBookingRepository(
 
         val updatedBooking = booking.copy(status = BookingStatus.CANCELLED)
         store.bookings[bookingId] = updatedBooking
-
-        store.routes[booking.routeId]?.let { route ->
-            val restoredSeats = minOf(route.totalSeatsOffered, route.availableSeats + 1)
-            val restoredStatus = if (route.status == RouteStatus.FULL && restoredSeats > 0) {
-                RouteStatus.ACTIVE
-            } else {
-                route.status
-            }
-            store.routes[route.id] = route.copy(availableSeats = restoredSeats, status = restoredStatus)
-        }
+        restoreRouteSeat(booking.routeId)
 
         updatedBooking
     }
@@ -170,6 +170,22 @@ class InMemoryBookingRepository(
             updated
         }
 
+    override suspend fun saveRefundOrder(
+        bookingId: Int,
+        refundReference: String,
+        refundQrPayload: String,
+    ): Booking = store.lock.withLock {
+        val current = store.bookings[bookingId]
+            ?: throw NotFoundException("Reserva #$bookingId no encontrada", code = "BOOKING_NOT_FOUND")
+        val updated = current.copy(
+            status = BookingStatus.REFUND_PENDING,
+            refundReference = refundReference,
+            refundQrPayload = refundQrPayload,
+        )
+        store.bookings[bookingId] = updated
+        updated
+    }
+
     override suspend fun markPaymentResult(
         codiReference: String,
         status: BookingStatus,
@@ -186,5 +202,36 @@ class InMemoryBookingRepository(
         )
         store.bookings[current.id] = updated
         updated
+    }
+
+    override suspend fun markRefunded(
+        bookingId: Int,
+        providerTxId: String?,
+        refundedAt: Instant,
+    ): Booking = store.lock.withLock {
+        val current = store.bookings[bookingId]
+            ?: throw NotFoundException("Reserva #$bookingId no encontrada", code = "BOOKING_NOT_FOUND")
+        if (current.status == BookingStatus.REFUNDED) return@withLock current
+
+        val updated = current.copy(
+            status = BookingStatus.REFUNDED,
+            providerTransactionId = providerTxId ?: current.providerTransactionId,
+            refundedAt = refundedAt,
+        )
+        store.bookings[bookingId] = updated
+        restoreRouteSeat(current.routeId)
+        updated
+    }
+
+    private fun restoreRouteSeat(routeId: Int) {
+        store.routes[routeId]?.let { route ->
+            val restoredSeats = minOf(route.totalSeatsOffered, route.availableSeats + 1)
+            val restoredStatus = if (route.status == RouteStatus.FULL && restoredSeats > 0) {
+                RouteStatus.ACTIVE
+            } else {
+                route.status
+            }
+            store.routes[route.id] = route.copy(availableSeats = restoredSeats, status = restoredStatus)
+        }
     }
 }

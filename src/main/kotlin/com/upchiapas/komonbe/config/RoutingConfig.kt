@@ -8,8 +8,10 @@ import com.upchiapas.komonbe.application.auth.UpdateVehicleUseCase
 import com.upchiapas.komonbe.application.booking.CancelReservationUseCase
 import com.upchiapas.komonbe.application.booking.CheckPaymentStatusUseCase
 import com.upchiapas.komonbe.application.booking.CreateDriverCodiOrderUseCase
+import com.upchiapas.komonbe.application.booking.CreateRefundQrUseCase
 import com.upchiapas.komonbe.application.booking.GetPassengerBookingsUseCase
 import com.upchiapas.komonbe.application.booking.PayBookingByCodiQrUseCase
+import com.upchiapas.komonbe.application.booking.PayRefundByCodiQrUseCase
 import com.upchiapas.komonbe.application.booking.ProcessCodiWebhookUseCase
 import com.upchiapas.komonbe.application.booking.ReserveSeatUseCase
 import com.upchiapas.komonbe.application.contact.GetMyContactMessagesUseCase
@@ -20,6 +22,7 @@ import com.upchiapas.komonbe.application.routes.GetDriverRoutesUseCase
 import com.upchiapas.komonbe.application.routes.GetRouteDetailsUseCase
 import com.upchiapas.komonbe.application.routes.PreviewRouteUseCase
 import com.upchiapas.komonbe.application.routes.PublishRouteUseCase
+import com.upchiapas.komonbe.application.routes.RequestRouteRefundsUseCase
 import com.upchiapas.komonbe.application.routes.SearchRoutesUseCase
 import com.upchiapas.komonbe.application.routes.UpdateRouteStatusUseCase
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.HealthResponseDto
@@ -55,6 +58,7 @@ fun Application.configureRouting(appConfig: AppConfig) {
     val publishRoute by inject<PublishRouteUseCase>()
     val getDriverRoutes by inject<GetDriverRoutesUseCase>()
     val updateRouteStatus by inject<UpdateRouteStatusUseCase>()
+    val requestRouteRefunds by inject<RequestRouteRefundsUseCase>()
     val searchRoutes by inject<SearchRoutesUseCase>()
     val getRouteDetails by inject<GetRouteDetailsUseCase>()
 
@@ -62,9 +66,11 @@ fun Application.configureRouting(appConfig: AppConfig) {
     val cancelReservation by inject<CancelReservationUseCase>()
     val getPassengerBookings by inject<GetPassengerBookingsUseCase>()
     val createDriverCodiOrder by inject<CreateDriverCodiOrderUseCase>()
+    val createRefundQr by inject<CreateRefundQrUseCase>()
     val checkPaymentStatus by inject<CheckPaymentStatusUseCase>()
     val processCodiWebhook by inject<ProcessCodiWebhookUseCase>()
     val payBookingByCodiQr by inject<PayBookingByCodiQrUseCase>()
+    val payRefundByCodiQr by inject<PayRefundByCodiQrUseCase>()
 
     val submitContactMessage by inject<SubmitContactMessageUseCase>()
     val getMyContactMessages by inject<GetMyContactMessagesUseCase>()
@@ -95,7 +101,7 @@ fun Application.configureRouting(appConfig: AppConfig) {
         // Public authentication, contact support & api.pey / CoDi Sandbox routes
         authPublicRoutes(registerUser, loginUser)
         contactPublicRoutes(submitContactMessage)
-        paymentWebhookRoutes(processCodiWebhook, payBookingByCodiQr)
+        paymentWebhookRoutes(processCodiWebhook, payBookingByCodiQr, payRefundByCodiQr)
 
         // Authenticated /api/v1 endpoints protected by Bearer JWT
         authenticate("auth-jwt") {
@@ -107,6 +113,7 @@ fun Application.configureRouting(appConfig: AppConfig) {
                 publishRoute = publishRoute,
                 getDriverRoutes = getDriverRoutes,
                 updateRouteStatus = updateRouteStatus,
+                requestRouteRefunds = requestRouteRefunds,
                 searchRoutes = searchRoutes,
                 getRouteDetails = getRouteDetails,
             )
@@ -115,8 +122,10 @@ fun Application.configureRouting(appConfig: AppConfig) {
                 cancelReservation = cancelReservation,
                 getPassengerBookings = getPassengerBookings,
                 createDriverCodiOrder = createDriverCodiOrder,
+                createRefundQr = createRefundQr,
                 checkPaymentStatus = checkPaymentStatus,
                 payBookingByCodiQr = payBookingByCodiQr,
+                payRefundByCodiQr = payRefundByCodiQr,
             )
             // realtimeRoutes(...) deshabilitado ("por implementar"): reemplazado por Firebase FCM + Realtime DB
         }

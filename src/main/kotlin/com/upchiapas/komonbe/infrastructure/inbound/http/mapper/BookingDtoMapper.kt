@@ -25,6 +25,8 @@ fun Booking.toResponse(): BookingDto = BookingDto(
     dropoffLat = dropoffPoint.lat,
     dropoffLng = dropoffPoint.lng,
     codiReference = codiReference,
+    refundReference = refundReference,
+    refundQrPayload = refundQrPayload,
 )
 
 fun Pair<Booking, CodiCharge>.toCodiOrderResponse(): CodiOrderResponseDto {

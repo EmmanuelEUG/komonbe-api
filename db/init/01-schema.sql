@@ -55,17 +55,20 @@ CREATE TABLE IF NOT EXISTS bookings (
     service_fee NUMERIC(10, 2) NOT NULL,
     codi_reference VARCHAR(64) UNIQUE,
     codi_qr_payload TEXT,
+    refund_reference VARCHAR(64) UNIQUE,
+    refund_qr_payload TEXT,
     provider_tx_id VARCHAR(120),
     amount NUMERIC(10, 2) NOT NULL,
     status VARCHAR(25) NOT NULL DEFAULT 'RESERVED'
-        CHECK (status IN ('RESERVED', 'PENDING_PAYMENT', 'PAID', 'FAILED', 'CANCELLED')),
+        CHECK (status IN ('RESERVED', 'PENDING_PAYMENT', 'PAID', 'REFUND_PENDING', 'REFUNDED', 'FAILED', 'CANCELLED')),
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
-    paid_at TIMESTAMP WITH TIME ZONE
+    paid_at TIMESTAMP WITH TIME ZONE,
+    refunded_at TIMESTAMP WITH TIME ZONE
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_active_booking_route_passenger
     ON bookings (route_id, passenger_id)
-    WHERE status IN ('RESERVED', 'PENDING_PAYMENT', 'PAID');
+    WHERE status IN ('RESERVED', 'PENDING_PAYMENT', 'PAID', 'REFUND_PENDING');
 
 CREATE INDEX IF NOT EXISTS idx_bookings_route ON bookings (route_id);
 CREATE INDEX IF NOT EXISTS idx_bookings_passenger ON bookings (passenger_id);

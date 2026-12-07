@@ -31,6 +31,8 @@ data class BookingDto(
     val dropoffLat: Double? = null,
     val dropoffLng: Double? = null,
     val codiReference: String? = null,
+    val refundReference: String? = null,
+    val refundQrPayload: String? = null,
 )
 
 @Serializable

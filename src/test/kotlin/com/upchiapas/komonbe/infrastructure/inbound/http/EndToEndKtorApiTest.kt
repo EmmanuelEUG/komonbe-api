@@ -509,5 +509,70 @@ class EndToEndKtorApiTest {
         assertEquals(HttpStatusCode.Created, detourRouteResp.status)
         val detourRoute = detourRouteResp.body<TripRouteResponseDto>()
         assertTrue(detourRoute.distanceKm * 1000 > preview.distanceMeters)
+
+        // 21. Paid passenger prevents blind route cancellation until driver pays passenger's refund QR
+        val paidCancelBooking = http.post("/api/v1/bookings") {
+            header(HttpHeaders.Authorization, "Bearer $passengerToken")
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateBookingRequestDto(
+                    routeId = detourRoute.id,
+                    pickupLat = 16.7528,
+                    pickupLng = -93.1167,
+                    dropoffLat = 16.6156,
+                    dropoffLng = -93.0912,
+                ),
+            )
+        }.body<BookingDto>()
+        val paidOrder = http.post("/api/v1/bookings/${paidCancelBooking.bookingId}/codi-order") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+        }.body<CodiOrderResponseDto>()
+        val payOk = http.post("/api/v1/bookings/codi-pay") {
+            header(HttpHeaders.Authorization, "Bearer $passengerToken")
+            contentType(ContentType.Application.Json)
+            setBody(PayCodiQrRequestDto(qrPayload = paidOrder.qrPayload))
+        }
+        assertEquals(HttpStatusCode.OK, payOk.status)
+
+        // Attempt cancel before refund -> 409 Conflict
+        val blockedCancel = http.patch("/api/v1/routes/${detourRoute.id}/status") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+            contentType(ContentType.Application.Json)
+            setBody(UpdateRouteStatusRequestDto("CANCELLED"))
+        }
+        assertEquals(HttpStatusCode.Conflict, blockedCancel.status)
+        assertTrue(blockedCancel.bodyAsText().contains("PAID_BOOKINGS_REQUIRE_REFUND"))
+
+        // Driver requests route refunds -> passenger receives REFUND_PENDING + refundQrPayload
+        val reqRefundsResp = http.post("/api/v1/routes/${detourRoute.id}/request-refunds") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+        }
+        assertEquals(HttpStatusCode.OK, reqRefundsResp.status)
+
+        val refundQrResp = http.post("/api/v1/bookings/${paidCancelBooking.bookingId}/refund-qr") {
+            header(HttpHeaders.Authorization, "Bearer $passengerToken")
+        }
+        assertEquals(HttpStatusCode.Created, refundQrResp.status)
+        val refundOrder = refundQrResp.body<CodiOrderResponseDto>()
+        assertTrue(refundOrder.codiReference.startsWith("RMB-"))
+        assertEquals("REFUND_PENDING", refundOrder.status)
+
+        // Driver pays passenger's refund QR -> REFUNDED
+        val refundPayResp = http.post("/api/v1/bookings/codi-refund") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+            contentType(ContentType.Application.Json)
+            setBody(PayCodiQrRequestDto(qrPayload = refundOrder.qrPayload))
+        }
+        assertEquals(HttpStatusCode.OK, refundPayResp.status)
+        assertEquals("REFUNDED", refundPayResp.body<BookingConfirmationDto>().status)
+
+        // Now driver can cancel the route -> 200 CANCELLED
+        val allowedCancel = http.patch("/api/v1/routes/${detourRoute.id}/status") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+            contentType(ContentType.Application.Json)
+            setBody(UpdateRouteStatusRequestDto("CANCELLED"))
+        }
+        assertEquals(HttpStatusCode.OK, allowedCancel.status)
+        assertEquals("CANCELLED", allowedCancel.body<TripRouteResponseDto>().status)
     }
 }

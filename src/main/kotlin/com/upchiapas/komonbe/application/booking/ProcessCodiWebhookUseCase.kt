@@ -102,13 +102,34 @@ class ProcessCodiWebhookUseCase(
         )
     }
 
-    private suspend fun sendBilateralPushNotifications(booking: Booking): Pair<Boolean, Boolean> = coroutineScope {
+    private suspend fun sendBilateralPushNotifications(booking: Booking): Pair<Boolean, Boolean> {
         val amountStr = String.format(Locale.US, "%.2f", booking.amount)
         val subKmStr = String.format(Locale.US, "%.1f", booking.subDistanceKm())
+        return notifyBookingParties(
+            booking = booking,
+            driverEventType = "PAYMENT_RECEIVED_DRIVER",
+            driverTitle = "¡Pago CoDi recibido!",
+            driverBody = "${booking.passengerName} pagó \$$amountStr MXN por su subtramo ($subKmStr km).",
+            passengerEventType = "PAYMENT_CONFIRMED_PASSENGER",
+            passengerTitle = "¡Pago CoDi confirmado!",
+            passengerBody = "Tu pago de \$$amountStr MXN fue recibido. ¡Buen viaje con ${booking.driverName}!",
+        )
+    }
 
-        val driverPushDeferred = async {
-            val driverData = mapOf(
-                "eventType" to "PAYMENT_RECEIVED_DRIVER",
+    internal suspend fun notifyBookingParties(
+        booking: Booking,
+        driverEventType: String,
+        driverTitle: String,
+        driverBody: String,
+        passengerEventType: String,
+        passengerTitle: String,
+        passengerBody: String,
+    ): Pair<Boolean, Boolean> = coroutineScope {
+        val amountStr = String.format(Locale.US, "%.2f", booking.amount)
+
+        val driverDeferred = async {
+            val data = mapOf(
+                "eventType" to driverEventType,
                 "routeId" to booking.routeId.toString(),
                 "bookingId" to booking.id.toString(),
                 "amount" to amountStr,
@@ -116,31 +137,23 @@ class ProcessCodiWebhookUseCase(
             val wsSent = realtimePort.sendNotificationToUser(
                 userId = booking.driverId,
                 notification = RealtimeNotification(
-                    eventType = "PAYMENT_RECEIVED_DRIVER",
-                    title = "¡Pago CoDi recibido!",
-                    body = "${booking.passengerName} pagó \$$amountStr MXN por su subtramo ($subKmStr km).",
+                    eventType = driverEventType,
+                    title = driverTitle,
+                    body = driverBody,
                     routeId = booking.routeId,
                     bookingId = booking.id,
-                    data = driverData,
+                    data = data,
                 ),
             )
             val driverToken = userRepo.findById(booking.driverId)?.fcmToken
-            val fcmSent = if (driverToken.isNullOrBlank()) {
-                false
-            } else {
-                pushPort.sendToDevice(
-                    fcmToken = driverToken,
-                    title = "¡Pago CoDi recibido!",
-                    body = "${booking.passengerName} pagó \$$amountStr MXN por su subtramo ($subKmStr km).",
-                    data = driverData,
-                )
-            }
+            val fcmSent = !driverToken.isNullOrBlank() &&
+                pushPort.sendToDevice(driverToken, driverTitle, driverBody, data)
             wsSent || fcmSent
         }
 
-        val passengerPushDeferred = async {
-            val passengerData = mapOf(
-                "eventType" to "PAYMENT_CONFIRMED_PASSENGER",
+        val passengerDeferred = async {
+            val data = mapOf(
+                "eventType" to passengerEventType,
                 "routeId" to booking.routeId.toString(),
                 "bookingId" to booking.id.toString(),
                 "amount" to amountStr,
@@ -148,28 +161,20 @@ class ProcessCodiWebhookUseCase(
             val wsSent = realtimePort.sendNotificationToUser(
                 userId = booking.passengerId,
                 notification = RealtimeNotification(
-                    eventType = "PAYMENT_CONFIRMED_PASSENGER",
-                    title = "¡Pago CoDi confirmado!",
-                    body = "Tu pago de \$$amountStr MXN fue recibido. ¡Buen viaje con ${booking.driverName}!",
+                    eventType = passengerEventType,
+                    title = passengerTitle,
+                    body = passengerBody,
                     routeId = booking.routeId,
                     bookingId = booking.id,
-                    data = passengerData,
+                    data = data,
                 ),
             )
             val passengerToken = userRepo.findById(booking.passengerId)?.fcmToken
-            val fcmSent = if (passengerToken.isNullOrBlank()) {
-                false
-            } else {
-                pushPort.sendToDevice(
-                    fcmToken = passengerToken,
-                    title = "¡Pago CoDi confirmado!",
-                    body = "Tu pago de \$$amountStr MXN fue recibido. ¡Buen viaje con ${booking.driverName}!",
-                    data = passengerData,
-                )
-            }
+            val fcmSent = !passengerToken.isNullOrBlank() &&
+                pushPort.sendToDevice(passengerToken, passengerTitle, passengerBody, data)
             wsSent || fcmSent
         }
 
-        driverPushDeferred.await() to passengerPushDeferred.await()
+        driverDeferred.await() to passengerDeferred.await()
     }
 }

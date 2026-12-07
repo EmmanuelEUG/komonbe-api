@@ -8,8 +8,10 @@ import com.upchiapas.komonbe.application.auth.UpdateVehicleUseCase
 import com.upchiapas.komonbe.application.booking.CancelReservationUseCase
 import com.upchiapas.komonbe.application.booking.CheckPaymentStatusUseCase
 import com.upchiapas.komonbe.application.booking.CreateDriverCodiOrderUseCase
+import com.upchiapas.komonbe.application.booking.CreateRefundQrUseCase
 import com.upchiapas.komonbe.application.booking.GetPassengerBookingsUseCase
 import com.upchiapas.komonbe.application.booking.PayBookingByCodiQrUseCase
+import com.upchiapas.komonbe.application.booking.PayRefundByCodiQrUseCase
 import com.upchiapas.komonbe.application.booking.ProcessCodiWebhookUseCase
 import com.upchiapas.komonbe.application.booking.ReserveSeatUseCase
 import com.upchiapas.komonbe.application.contact.GetMyContactMessagesUseCase
@@ -20,6 +22,7 @@ import com.upchiapas.komonbe.application.routes.GetDriverRoutesUseCase
 import com.upchiapas.komonbe.application.routes.GetRouteDetailsUseCase
 import com.upchiapas.komonbe.application.routes.PreviewRouteUseCase
 import com.upchiapas.komonbe.application.routes.PublishRouteUseCase
+import com.upchiapas.komonbe.application.routes.RequestRouteRefundsUseCase
 import com.upchiapas.komonbe.application.routes.SearchRoutesUseCase
 import com.upchiapas.komonbe.application.routes.UpdateRouteStatusUseCase
 import com.upchiapas.komonbe.domain.port.BookingRepositoryPort
@@ -160,6 +163,7 @@ fun buildKomonBeModule(appConfig: AppConfig, httpClient: HttpClient): Module = m
     factory { PublishRouteUseCase(get(), get(), get()) }
     factory { GetDriverRoutesUseCase(get(), get()) }
     factory { UpdateRouteStatusUseCase(get(), get(), get(), get(), get()) }
+    factory { RequestRouteRefundsUseCase(get(), get(), get(), get(), get(), get()) }
     factory { SearchRoutesUseCase(get(), get()) }
     factory { GetRouteDetailsUseCase(get()) }
 
@@ -168,9 +172,11 @@ fun buildKomonBeModule(appConfig: AppConfig, httpClient: HttpClient): Module = m
     factory { CancelReservationUseCase(get(), get(), get(), get()) }
     factory { GetPassengerBookingsUseCase(get(), get()) }
     factory { CreateDriverCodiOrderUseCase(get(), get()) }
+    factory { CreateRefundQrUseCase(get(), get()) }
     factory { CheckPaymentStatusUseCase(get()) }
     factory { ProcessCodiWebhookUseCase(get(), get(), get(), get(), get()) }
     factory { PayBookingByCodiQrUseCase(get(), get(), get(), get()) }
+    factory { PayRefundByCodiQrUseCase(get(), get(), get(), get()) }
 
     // Support / Contact & Devices use cases
     factory { SubmitContactMessageUseCase(get()) }

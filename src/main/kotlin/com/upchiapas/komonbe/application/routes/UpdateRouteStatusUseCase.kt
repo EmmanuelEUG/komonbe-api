@@ -1,8 +1,10 @@
 package com.upchiapas.komonbe.application.routes
 
 import com.upchiapas.komonbe.domain.exception.AuthorizationException
+import com.upchiapas.komonbe.domain.exception.ConflictException
 import com.upchiapas.komonbe.domain.exception.NotFoundException
 import com.upchiapas.komonbe.domain.exception.ValidationException
+import com.upchiapas.komonbe.domain.model.BookingStatus
 import com.upchiapas.komonbe.domain.model.RealtimeNotification
 import com.upchiapas.komonbe.domain.model.RouteStatus
 import com.upchiapas.komonbe.domain.model.TripRoute
@@ -36,6 +38,17 @@ class UpdateRouteStatusUseCase(
         }
 
         validateTransition(existing.status, targetStatus)
+        if (targetStatus == RouteStatus.CANCELLED) {
+            val unrefundedPaid = bookingRepo.findActiveBookingsByRouteId(routeId).any {
+                it.status == BookingStatus.PAID || it.status == BookingStatus.REFUND_PENDING
+            }
+            if (unrefundedPaid) {
+                throw ConflictException(
+                    message = "Hay pasajeros con pago CoDi acreditado. Genera y paga su QR de reembolso antes de cancelar la ruta.",
+                    code = "PAID_BOOKINGS_REQUIRE_REFUND",
+                )
+            }
+        }
         val updated = routeRepo.updateStatus(routeId, targetStatus)
 
         if (targetStatus == RouteStatus.COMPLETED || targetStatus == RouteStatus.CANCELLED) {
@@ -69,7 +82,9 @@ class UpdateRouteStatusUseCase(
     }
 
     private suspend fun notifyPassengers(route: TripRoute, status: RouteStatus) = coroutineScope {
-        val bookings = bookingRepo.findActiveBookingsByRouteId(route.id)
+        val bookings = bookingRepo.findActiveBookingsByRouteId(route.id).filter { booking ->
+            booking.status != BookingStatus.REFUNDED && booking.status != BookingStatus.FAILED
+        }
         val (title, body, eventType) = when (status) {
             RouteStatus.IN_PROGRESS -> Triple(
                 "¡Tu viaje ha iniciado!",

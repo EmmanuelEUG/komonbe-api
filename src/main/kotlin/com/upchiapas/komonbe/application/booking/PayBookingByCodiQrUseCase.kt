@@ -12,12 +12,6 @@ import com.upchiapas.komonbe.domain.model.UserRole
 import com.upchiapas.komonbe.domain.port.BookingRepositoryPort
 import com.upchiapas.komonbe.domain.port.CodiPaymentPort
 import com.upchiapas.komonbe.domain.port.UserRepositoryPort
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import java.net.URI
-import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
 import java.time.Instant
 
 /**
@@ -37,19 +31,19 @@ class PayBookingByCodiQrUseCase(
             throw AuthorizationException("Solo un pasajero puede liquidar su asiento escaneando el QR CoDi")
         }
 
-        val parsed = extractReferenceAndSignature(rawQrPayload)
-        if (parsed.signature != null && !codiPort.verifySandboxSignature(parsed.codiReference, parsed.signature)) {
+        val parsed = CodiQrPayloadParser.parse(rawQrPayload)
+        if (parsed.signature != null && !codiPort.verifySandboxSignature(parsed.reference, parsed.signature)) {
             throw AuthenticationException("Firma CoDi Sandbox inválida o manipulada", code = "INVALID_SANDBOX_SIGNATURE")
         }
 
-        val booking = bookingRepo.findByCodiReference(parsed.codiReference)
-            ?: throw NotFoundException("Orden CoDi ${parsed.codiReference} no encontrada", code = "CODI_ORDER_NOT_FOUND")
+        val booking = bookingRepo.findByCodiReference(parsed.reference)
+            ?: throw NotFoundException("Orden CoDi ${parsed.reference} no encontrada", code = "CODI_ORDER_NOT_FOUND")
 
         if (booking.passengerId != passengerId) {
             throw AuthorizationException("Este código QR CoDi pertenece a otro pasajero")
         }
-        if (booking.status == BookingStatus.CANCELLED) {
-            throw ConflictException("No puedes pagar una reserva cancelada", code = "BOOKING_CANCELLED")
+        if (booking.status == BookingStatus.CANCELLED || booking.status == BookingStatus.REFUNDED) {
+            throw ConflictException("No puedes pagar una reserva cancelada o reembolsada", code = "BOOKING_CANCELLED")
         }
 
         val txId = "CODI-APP-${booking.id}-${Instant.now().epochSecond}"
@@ -73,54 +67,10 @@ class PayBookingByCodiQrUseCase(
 
     suspend fun confirmFromSandboxWeb(codiReference: String, signature: String?): BookingConfirmation {
         val booking = getSandboxBooking(codiReference, signature)
-        if (booking.status == BookingStatus.CANCELLED) {
-            throw ConflictException("La reserva vinculada a este QR fue cancelada", code = "BOOKING_CANCELLED")
+        if (booking.status == BookingStatus.CANCELLED || booking.status == BookingStatus.REFUNDED) {
+            throw ConflictException("La reserva vinculada a este QR fue cancelada o reembolsada", code = "BOOKING_CANCELLED")
         }
         val txId = "CODI-SBX-${booking.id}-${Instant.now().epochSecond}"
         return processCodiWebhook.settleBooking(booking, BookingStatus.PAID, txId)
-    }
-
-    private data class ParsedQr(val codiReference: String, val signature: String?)
-
-    private fun extractReferenceAndSignature(rawPayload: String): ParsedQr {
-        val trimmed = rawPayload.trim()
-        if (trimmed.isBlank()) {
-            throw ValidationException("El código QR escaneado está vacío", code = "INVALID_CODI_QR")
-        }
-
-        if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-            val uri = runCatching { URI(trimmed) }.getOrNull()
-                ?: throw ValidationException("URL de QR CoDi inválida", code = "INVALID_CODI_QR")
-            val params = uri.rawQuery.orEmpty()
-                .split("&")
-                .mapNotNull { pair ->
-                    val idx = pair.indexOf('=')
-                    if (idx <= 0) null else {
-                        val k = URLDecoder.decode(pair.substring(0, idx), StandardCharsets.UTF_8)
-                        val v = URLDecoder.decode(pair.substring(idx + 1), StandardCharsets.UTF_8)
-                        k to v
-                    }
-                }
-                .toMap()
-            val ref = params["ref"]?.trim()?.takeIf { it.isNotBlank() }
-                ?: throw ValidationException("El QR CoDi no contiene referencia de cobro", code = "INVALID_CODI_QR")
-            return ParsedQr(codiReference = ref, signature = params["sig"]?.trim()?.takeIf { it.isNotBlank() })
-        }
-
-        if (trimmed.startsWith("{")) {
-            val jsonObj = runCatching { Json.parseToJsonElement(trimmed).jsonObject }.getOrNull()
-                ?: throw ValidationException("JSON CoDi malformado", code = "INVALID_CODI_QR")
-            val ref = jsonObj["REF"]?.jsonPrimitive?.content
-                ?: jsonObj["ref"]?.jsonPrimitive?.content
-                ?: jsonObj["codiReference"]?.jsonPrimitive?.content
-                ?: throw ValidationException("El payload JSON no contiene referencia REF", code = "INVALID_CODI_QR")
-            return ParsedQr(codiReference = ref.trim(), signature = null)
-        }
-
-        if (trimmed.startsWith("KMB-", ignoreCase = true)) {
-            return ParsedQr(codiReference = trimmed, signature = null)
-        }
-
-        throw ValidationException("Código QR no reconocido como orden CoDi de KomonBe", code = "INVALID_CODI_QR")
     }
 }

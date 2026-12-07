@@ -20,14 +20,21 @@ interface BookingRepositoryPort {
 
     suspend fun findById(bookingId: Int): Booking?
     suspend fun findByCodiReference(codiReference: String): Booking?
+    suspend fun findByRefundReference(refundReference: String): Booking?
     suspend fun findByPassengerId(passengerId: Int): List<Booking>
     suspend fun findActiveBookingsByRouteId(routeId: Int): List<Booking>
     suspend fun cancelAtomicBooking(bookingId: Int, passengerId: Int): Booking
     suspend fun saveCodiOrder(bookingId: Int, codiReference: String, qrPayload: String): Booking
+    suspend fun saveRefundOrder(bookingId: Int, refundReference: String, refundQrPayload: String): Booking
     suspend fun markPaymentResult(
         codiReference: String,
         status: BookingStatus,
         providerTxId: String?,
         paidAt: Instant?,
+    ): Booking
+    suspend fun markRefunded(
+        bookingId: Int,
+        providerTxId: String?,
+        refundedAt: Instant,
     ): Booking
 }

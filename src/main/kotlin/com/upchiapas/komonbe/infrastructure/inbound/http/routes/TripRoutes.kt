@@ -4,6 +4,7 @@ import com.upchiapas.komonbe.application.routes.GetDriverRoutesUseCase
 import com.upchiapas.komonbe.application.routes.GetRouteDetailsUseCase
 import com.upchiapas.komonbe.application.routes.PreviewRouteUseCase
 import com.upchiapas.komonbe.application.routes.PublishRouteUseCase
+import com.upchiapas.komonbe.application.routes.RequestRouteRefundsUseCase
 import com.upchiapas.komonbe.application.routes.SearchRoutesUseCase
 import com.upchiapas.komonbe.application.routes.UpdateRouteStatusUseCase
 import com.upchiapas.komonbe.domain.exception.ValidationException
@@ -35,6 +36,7 @@ fun Route.tripRoutes(
     publishRoute: PublishRouteUseCase,
     getDriverRoutes: GetDriverRoutesUseCase,
     updateRouteStatus: UpdateRouteStatusUseCase,
+    requestRouteRefunds: RequestRouteRefundsUseCase,
     searchRoutes: SearchRoutesUseCase,
     getRouteDetails: GetRouteDetailsUseCase,
 ) {
@@ -105,6 +107,15 @@ fun Route.tripRoutes(
                 targetStatus = parseRouteStatus(request.status),
             )
             call.respond(HttpStatusCode.OK, updated.toResponse())
+        }
+
+        post("/{routeId}/request-refunds") {
+            val routeId = call.requireIntPathParam("routeId")
+            val updatedRoute = requestRouteRefunds(
+                routeId = routeId,
+                driverId = call.userId(),
+            )
+            call.respond(HttpStatusCode.OK, updatedRoute.toResponse())
         }
 
         delete("/{routeId}") {

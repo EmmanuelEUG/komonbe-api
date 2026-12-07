@@ -36,6 +36,30 @@ object DatabaseFactory {
         Database.connect(pool)
         transaction {
             SchemaUtils.create(ContactMessagesTable, UserDevicesTable)
+            applyIdempotentMigrations()
+        }
+    }
+
+    private fun applyIdempotentMigrations() {
+        val conn = currentJdbcConnection()
+        val statements = listOf(
+            "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS refund_reference VARCHAR(64) UNIQUE",
+            "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS refund_qr_payload TEXT",
+            "ALTER TABLE bookings ADD COLUMN IF NOT EXISTS refunded_at TIMESTAMP WITH TIME ZONE",
+            "ALTER TABLE bookings DROP CONSTRAINT IF EXISTS bookings_status_check",
+            """
+            ALTER TABLE bookings ADD CONSTRAINT bookings_status_check
+            CHECK (status IN ('RESERVED', 'PENDING_PAYMENT', 'PAID', 'REFUND_PENDING', 'REFUNDED', 'FAILED', 'CANCELLED'))
+            """.trimIndent(),
+            "DROP INDEX IF EXISTS uq_active_booking_route_passenger",
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS uq_active_booking_route_passenger
+            ON bookings (route_id, passenger_id)
+            WHERE status IN ('RESERVED', 'PENDING_PAYMENT', 'PAID', 'REFUND_PENDING')
+            """.trimIndent(),
+        )
+        conn.createStatement().use { stmt ->
+            statements.forEach { sql -> stmt.execute(sql) }
         }
     }
 

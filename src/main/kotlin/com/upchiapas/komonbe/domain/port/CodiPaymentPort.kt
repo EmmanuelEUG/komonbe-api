@@ -14,6 +14,14 @@ interface CodiPaymentPort {
         description: String,
     ): CodiCharge
 
+    suspend fun createRefundQrCharge(
+        bookingId: Int,
+        routeId: Int,
+        refundReference: String,
+        amountMxn: Double,
+        description: String,
+    ): CodiCharge = createQrCharge(bookingId, routeId, refundReference, amountMxn, description)
+
     fun verifyWebhookSignature(rawBody: String, signatureHeader: String?): Boolean
 
     fun isSandboxMode(): Boolean = true

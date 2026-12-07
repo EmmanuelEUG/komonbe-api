@@ -3,8 +3,10 @@ package com.upchiapas.komonbe.infrastructure.inbound.http.routes
 import com.upchiapas.komonbe.application.booking.CancelReservationUseCase
 import com.upchiapas.komonbe.application.booking.CheckPaymentStatusUseCase
 import com.upchiapas.komonbe.application.booking.CreateDriverCodiOrderUseCase
+import com.upchiapas.komonbe.application.booking.CreateRefundQrUseCase
 import com.upchiapas.komonbe.application.booking.GetPassengerBookingsUseCase
 import com.upchiapas.komonbe.application.booking.PayBookingByCodiQrUseCase
+import com.upchiapas.komonbe.application.booking.PayRefundByCodiQrUseCase
 import com.upchiapas.komonbe.application.booking.ProcessCodiWebhookUseCase
 import com.upchiapas.komonbe.application.booking.ReserveSeatUseCase
 import com.upchiapas.komonbe.domain.exception.ValidationException
@@ -42,8 +44,10 @@ fun Route.bookingProtectedRoutes(
     cancelReservation: CancelReservationUseCase,
     getPassengerBookings: GetPassengerBookingsUseCase,
     createDriverCodiOrder: CreateDriverCodiOrderUseCase,
+    createRefundQr: CreateRefundQrUseCase,
     checkPaymentStatus: CheckPaymentStatusUseCase,
     payBookingByCodiQr: PayBookingByCodiQrUseCase,
+    payRefundByCodiQr: PayRefundByCodiQrUseCase,
 ) {
     route("/api/v1/bookings") {
         post {
@@ -76,10 +80,25 @@ fun Route.bookingProtectedRoutes(
             call.respond(HttpStatusCode.Created, result.toCodiOrderResponse())
         }
 
+        post("/{bookingId}/refund-qr") {
+            val bookingId = call.requireIntPathParam("bookingId")
+            val result = createRefundQr(bookingId, call.userId())
+            call.respond(HttpStatusCode.Created, result.toCodiOrderResponse())
+        }
+
         post("/codi-pay") {
             val request = call.receive<PayCodiQrRequestDto>()
             val confirmation = payBookingByCodiQr.payFromPassengerScanner(
                 passengerId = call.userId(),
+                rawQrPayload = request.qrPayload,
+            )
+            call.respond(HttpStatusCode.OK, confirmation.toResponse())
+        }
+
+        post("/codi-refund") {
+            val request = call.receive<PayCodiQrRequestDto>()
+            val confirmation = payRefundByCodiQr.payFromDriverScanner(
+                driverId = call.userId(),
                 rawQrPayload = request.qrPayload,
             )
             call.respond(HttpStatusCode.OK, confirmation.toResponse())
@@ -100,6 +119,7 @@ fun Route.bookingProtectedRoutes(
 fun Route.paymentWebhookRoutes(
     processCodiWebhook: ProcessCodiWebhookUseCase,
     payBookingByCodiQr: PayBookingByCodiQrUseCase,
+    payRefundByCodiQr: PayRefundByCodiQrUseCase,
 ) {
     route("/api/v1/payments") {
         post("/codi-webhook") {
@@ -160,6 +180,46 @@ fun Route.paymentWebhookRoutes(
                 contentType = ContentType.Text.Html,
             )
         }
+
+        get("/refund") {
+            val ref = call.request.queryParameters["ref"].orEmpty()
+            val sig = call.request.queryParameters["sig"].orEmpty()
+            val booking = payRefundByCodiQr.getSandboxRefundBooking(ref, sig)
+            call.respondText(
+                text = renderSandboxCheckoutHtml(
+                    ref = ref,
+                    sig = sig,
+                    driverName = booking.driverName,
+                    passengerName = booking.passengerName,
+                    subKm = booking.subDistanceKm(),
+                    amountMxn = booking.amount,
+                    isAlreadyPaid = booking.status == BookingStatus.REFUNDED,
+                    isRefund = true,
+                ),
+                contentType = ContentType.Text.Html,
+            )
+        }
+
+        post("/refund") {
+            val params = call.receiveParameters()
+            val ref = params["ref"].orEmpty()
+            val sig = params["sig"].orEmpty()
+            val confirmation = payRefundByCodiQr.confirmFromSandboxWeb(ref, sig)
+            call.respondText(
+                text = renderSandboxCheckoutHtml(
+                    ref = ref,
+                    sig = sig,
+                    driverName = "",
+                    passengerName = confirmation.passengerName,
+                    subKm = 0.0,
+                    amountMxn = confirmation.amountPaid,
+                    isAlreadyPaid = true,
+                    justConfirmed = true,
+                    isRefund = true,
+                ),
+                contentType = ContentType.Text.Html,
+            )
+        }
     }
 }
 
@@ -185,6 +245,7 @@ private fun renderSandboxCheckoutHtml(
     amountMxn: Double,
     isAlreadyPaid: Boolean,
     justConfirmed: Boolean = false,
+    isRefund: Boolean = false,
 ): String {
     val safeRef = ref.escapeHtml()
     val safeSig = sig.escapeHtml()
@@ -192,17 +253,39 @@ private fun renderSandboxCheckoutHtml(
     val safePassenger = passengerName.escapeHtml()
     val formattedAmount = String.format(Locale.US, "%.2f", amountMxn)
     val formattedKm = String.format(Locale.US, "%.1f", subKm)
+    val actionPath = if (isRefund) "/sandbox/codi/refund" else "/sandbox/codi/pay"
 
     val statusBlock = if (isAlreadyPaid) {
+        val badgeText = if (isRefund) "REEMBOLSO CODI ACREDITADO" else "PAGO CODI ACREDITADO"
+        val heading = if (isRefund) {
+            if (justConfirmed) "¡Reembolso devuelto exitosamente!" else "Este reembolso CoDi ya fue devuelto"
+        } else {
+            if (justConfirmed) "¡Pago confirmado exitosamente!" else "Esta orden CoDi ya fue pagada"
+        }
+        val hintText = if (isRefund) {
+            "El pasajero recibió su devolución y ya puedes cancelar la ruta si lo requieres."
+        } else {
+            "La pantalla del conductor y las notificaciones Push FCM se actualizaron automáticamente."
+        }
         """
         <div class="paid-banner">
-          <div class="badge-ok">PAGO CODI ACREDITADO</div>
-          <h2>${if (justConfirmed) "¡Pago confirmado exitosamente!" else "Esta orden CoDi ya fue pagada"}</h2>
+          <div class="badge-ok">$badgeText</div>
+          <h2>$heading</h2>
           <p>Pasajero: <strong>$safePassenger</strong> · Monto: <strong>${'$'}$formattedAmount MXN</strong></p>
-          <p class="hint">La pantalla del conductor y las notificaciones Push FCM se actualizaron automáticamente.</p>
+          <p class="hint">$hintText</p>
         </div>
         """.trimIndent()
     } else {
+        val submitLabel = if (isRefund) {
+            "Devolver ${'$'}$formattedAmount MXN al pasajero"
+        } else {
+            "Confirmar pago CoDi Sandbox (${'$'}$formattedAmount MXN)"
+        }
+        val hintText = if (isRefund) {
+            "Al confirmar se devuelve la aportación al pasajero y se notifica en tiempo real."
+        } else {
+            "Al confirmar se ejecuta el webhook CoDi firmado y se notifica al conductor en tiempo real."
+        }
         """
         <div class="details">
           <div><span>Conductor:</span><strong>$safeDriver</strong></div>
@@ -210,12 +293,12 @@ private fun renderSandboxCheckoutHtml(
           <div><span>Subtramo:</span><strong>$formattedKm km</strong></div>
           <div><span>Comisión CoDi:</span><strong>${'$'}0.00 MXN (0%)</strong></div>
         </div>
-        <form method="post" action="/sandbox/codi/pay">
+        <form method="post" action="$actionPath">
           <input type="hidden" name="ref" value="$safeRef" />
           <input type="hidden" name="sig" value="$safeSig" />
-          <button type="submit" class="pay-btn">Confirmar pago CoDi Sandbox (${'$'}$formattedAmount MXN)</button>
+          <button type="submit" class="pay-btn">$submitLabel</button>
         </form>
-        <p class="hint">Al confirmar se ejecuta el webhook CoDi firmado y se notifica al conductor en tiempo real.</p>
+        <p class="hint">$hintText</p>
         """.trimIndent()
     }
 

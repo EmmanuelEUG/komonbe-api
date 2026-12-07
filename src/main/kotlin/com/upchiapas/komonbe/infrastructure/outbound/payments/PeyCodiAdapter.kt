@@ -87,15 +87,40 @@ class PeyCodiAdapter(
         codiReference: String,
         amountMxn: Double,
         description: String,
+    ): CodiCharge = createChargeInternal(
+        reference = codiReference,
+        amountMxn = amountMxn,
+        description = description,
+        sandboxPath = "/sandbox/codi/pay",
+    )
+
+    override suspend fun createRefundQrCharge(
+        bookingId: Int,
+        routeId: Int,
+        refundReference: String,
+        amountMxn: Double,
+        description: String,
+    ): CodiCharge = createChargeInternal(
+        reference = refundReference,
+        amountMxn = amountMxn,
+        description = description,
+        sandboxPath = "/sandbox/codi/refund",
+    )
+
+    private suspend fun createChargeInternal(
+        reference: String,
+        amountMxn: Double,
+        description: String,
+        sandboxPath: String,
     ): CodiCharge {
         if (apiKey.isBlank()) {
-            logger.info("PEY_API_KEY no configurada; generando QR CoDi Sandbox interactivo para ref={}", codiReference)
-            val encodedRef = URLEncoder.encode(codiReference, StandardCharsets.UTF_8)
-            val sig = generateSandboxSignature(codiReference)
+            logger.info("PEY_API_KEY no configurada; generando QR CoDi Sandbox interactivo para ref={}", reference)
+            val encodedRef = URLEncoder.encode(reference, StandardCharsets.UTF_8)
+            val sig = generateSandboxSignature(reference)
             val normalizedPublic = publicBaseUrl.trimEnd('/')
-            val sandboxCheckoutUrl = "$normalizedPublic/sandbox/codi/pay?ref=$encodedRef&sig=$sig"
+            val sandboxCheckoutUrl = "$normalizedPublic$sandboxPath?ref=$encodedRef&sig=$sig"
             return CodiCharge(
-                codiReference = codiReference,
+                codiReference = reference,
                 qrPayload = sandboxCheckoutUrl,
                 paymentProvider = "api.pey",
                 expiresAt = Instant.now().plusSeconds(600),
@@ -112,7 +137,7 @@ class PeyCodiAdapter(
                 setBody(
                     PeyChargeRequest(
                         amount = amountMxn,
-                        reference = codiReference,
+                        reference = reference,
                         description = description,
                         webhookUrl = webhookUrl,
                     ),
@@ -128,13 +153,13 @@ class PeyCodiAdapter(
 
         val body = response.body<PeyChargeResponse>()
         val qr = body.qrString ?: body.qrPayload
-            ?: compactJson.encodeToString(BanxicoLocalQrPayload(amo = amountMxn, des = description, ref = codiReference))
+            ?: compactJson.encodeToString(BanxicoLocalQrPayload(amo = amountMxn, des = description, ref = reference))
 
         val expires = body.expiresAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
             ?: Instant.now().plusSeconds(600)
 
         return CodiCharge(
-            codiReference = body.reference ?: codiReference,
+            codiReference = body.reference ?: reference,
             qrPayload = qr,
             paymentProvider = "api.pey",
             expiresAt = expires,
