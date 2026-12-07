@@ -95,16 +95,7 @@ class ExposedBookingRepository : BookingRepositoryPort {
         }
 
         // 3. Snap passenger sub-segment onto route_line in PostGIS and verify forward direction
-        val geoSql = """
-            SELECT
-                ST_LineLocatePoint(r.route_line, ST_SetSRID(ST_MakePoint(?, ?), 4326)) AS frac_a,
-                ST_LineLocatePoint(r.route_line, ST_SetSRID(ST_MakePoint(?, ?), 4326)) AS frac_b,
-                ST_Y(ST_ClosestPoint(r.route_line, ST_SetSRID(ST_MakePoint(?, ?), 4326))) AS p_lat,
-                ST_X(ST_ClosestPoint(r.route_line, ST_SetSRID(ST_MakePoint(?, ?), 4326))) AS p_lng,
-                ST_Y(ST_ClosestPoint(r.route_line, ST_SetSRID(ST_MakePoint(?, ?), 4326))) AS d_lat,
-                ST_X(ST_ClosestPoint(r.route_line, ST_SetSRID(ST_MakePoint(?, ?), 4326))) AS d_lng
-            FROM trip_routes r WHERE r.id = ?
-        """.trimIndent()
+        val geoSql = snapSubsegmentSql()
 
         var fracA = 0.0
         var fracB = 0.0
@@ -115,13 +106,11 @@ class ExposedBookingRepository : BookingRepositoryPort {
             stmt.setDouble(2, pickup.lat)
             stmt.setDouble(3, dropoff.lng)
             stmt.setDouble(4, dropoff.lat)
-            stmt.setDouble(5, pickup.lng)
-            stmt.setDouble(6, pickup.lat)
-            stmt.setDouble(7, dropoff.lng)
-            stmt.setDouble(8, dropoff.lat)
-            stmt.setInt(9, routeId)
+            stmt.setInt(5, routeId)
             stmt.executeQuery().use { rs ->
-                rs.next()
+                if (!rs.next()) {
+                    throw NotFoundException("Ruta #$routeId no encontrada", code = "ROUTE_NOT_FOUND")
+                }
                 fracA = rs.getDouble("frac_a")
                 fracB = rs.getDouble("frac_b")
                 snappedPickup = GeoPoint(rs.getDouble("p_lat"), rs.getDouble("p_lng"))
@@ -137,7 +126,7 @@ class ExposedBookingRepository : BookingRepositoryPort {
         }
 
         val subDistSql = """
-            SELECT GREATEST(100, ROUND(ST_Length(ST_LineSubstring(route_line, ?, ?)::geography))::INT) AS sub_m
+            SELECT GREATEST(100, ROUND(ST_Length(ST_LineSubstring(route_line, CAST(? AS DOUBLE PRECISION), CAST(? AS DOUBLE PRECISION))::geography)::numeric)::INT) AS sub_m
             FROM trip_routes WHERE id = ?
         """.trimIndent()
         val subDistanceMeters = conn.prepareStatement(subDistSql).use { stmt ->
@@ -402,4 +391,24 @@ class ExposedBookingRepository : BookingRepositoryPort {
         createdAt = getTimestamp("created_at").toInstant(),
         paidAt = getTimestamp("paid_at")?.toInstant(),
     )
+
+    companion object {
+        internal fun snapSubsegmentSql(): String = """
+            WITH pts AS (
+                SELECT
+                    ST_SetSRID(ST_MakePoint(?, ?), 4326) AS p_a,
+                    ST_SetSRID(ST_MakePoint(?, ?), 4326) AS p_b
+            )
+            SELECT
+                ST_LineLocatePoint(r.route_line, pts.p_a) AS frac_a,
+                ST_LineLocatePoint(r.route_line, pts.p_b) AS frac_b,
+                ST_Y(ST_ClosestPoint(r.route_line, pts.p_a)) AS p_lat,
+                ST_X(ST_ClosestPoint(r.route_line, pts.p_a)) AS p_lng,
+                ST_Y(ST_ClosestPoint(r.route_line, pts.p_b)) AS d_lat,
+                ST_X(ST_ClosestPoint(r.route_line, pts.p_b)) AS d_lng
+            FROM trip_routes r
+            CROSS JOIN pts
+            WHERE r.id = ?
+        """.trimIndent()
+    }
 }

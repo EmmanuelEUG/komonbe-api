@@ -19,4 +19,12 @@ class ExposedRouteRepositorySqlTest {
         assertEquals(4, castMatches, "Expected 4 explicit CAST(? AS TIMESTAMPTZ) bindings")
         assertTrue(sql.contains("ROUND(ST_Length(ST_LineSubstring(r.route_line, c.frac_a, c.frac_b)::geography)::numeric)::INT"))
     }
+
+    @Test
+    fun `snapSubsegmentSql has exactly 5 placeholders matching CTE coordinates and routeId`() {
+        val sql = ExposedBookingRepository.snapSubsegmentSql()
+        assertEquals(5, sql.count { it == '?' })
+        assertTrue(sql.contains("pts.p_a"))
+        assertTrue(sql.contains("pts.p_b"))
+    }
 }
