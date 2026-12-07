@@ -277,7 +277,10 @@ class EndToEndKtorApiTest {
             header(HttpHeaders.Authorization, "Bearer $driverToken")
         }.body<List<DriverRouteWithBookingsDto>>()
         assertEquals(1, driverActive.size)
-        assertEquals(1, driverActive.first().passengers.count { it.status == "RESERVED" })
+        assertEquals(3, driverActive.first().route.availableSeats)
+        assertEquals(1, driverActive.first().passengers.size)
+        assertEquals(activeBooking.bookingId, driverActive.first().passengers.first().bookingId)
+        assertEquals("RESERVED", driverActive.first().passengers.first().status)
 
         val startResp = http.patch("/api/v1/routes/${publishedRoute.id}/status") {
             header(HttpHeaders.Authorization, "Bearer $driverToken")

@@ -138,6 +138,7 @@ class ExposedRouteRepository : RouteRepositoryPort {
             JOIN users d ON d.id = r.driver_id
             JOIN vehicles v ON v.driver_id = r.driver_id
             WHERE b.route_id = ?
+              AND b.status NOT IN ('CANCELLED', 'FAILED')
             ORDER BY b.created_at ASC
         """.trimIndent()
 

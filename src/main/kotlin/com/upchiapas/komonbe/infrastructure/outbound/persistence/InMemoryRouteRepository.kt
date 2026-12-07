@@ -1,6 +1,7 @@
 package com.upchiapas.komonbe.infrastructure.outbound.persistence
 
 import com.upchiapas.komonbe.domain.exception.NotFoundException
+import com.upchiapas.komonbe.domain.model.BookingStatus
 import com.upchiapas.komonbe.domain.model.DriverRouteWithBookings
 import com.upchiapas.komonbe.domain.model.GeoPoint
 import com.upchiapas.komonbe.domain.model.GeoSearchFilter
@@ -45,7 +46,11 @@ class InMemoryRouteRepository(
                 .sortedBy { it.departureTime }
                 .map { route ->
                     val routeBookings = store.bookings.values
-                        .filter { it.routeId == route.id }
+                        .filter {
+                            it.routeId == route.id &&
+                                it.status != BookingStatus.CANCELLED &&
+                                it.status != BookingStatus.FAILED
+                        }
                         .sortedBy { it.createdAt }
                     DriverRouteWithBookings(route = route, bookings = routeBookings)
                 }
