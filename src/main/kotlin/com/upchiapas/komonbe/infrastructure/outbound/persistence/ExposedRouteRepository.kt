@@ -182,62 +182,11 @@ class ExposedRouteRepository : RouteRepositoryPort {
     }
 
     override suspend fun searchNearby(filter: GeoSearchFilter): List<RouteMatch> = dbQuery {
-        val sql = """
-            WITH passenger_points AS (
-                SELECT
-                    ST_SetSRID(ST_MakePoint(?, ?), 4326) AS p_a,
-                    ST_SetSRID(ST_MakePoint(?, ?), 4326) AS p_b
-            ),
-            candidates AS (
-                SELECT
-                    r.id,
-                    u.full_name AS driver_name,
-                    v.brand, v.model, v.plates, v.passenger_capacity,
-                    r.origin_name, r.destination_name, r.encoded_polyline,
-                    r.departure_time, r.duration_seconds, r.available_seats,
-                    ST_Distance(r.route_line::geography, pp.p_a::geography) AS walk_origin_m,
-                    ST_Distance(r.route_line::geography, pp.p_b::geography) AS walk_dest_m,
-                    ST_LineLocatePoint(r.route_line, pp.p_a) AS frac_a,
-                    ST_LineLocatePoint(r.route_line, pp.p_b) AS frac_b,
-                    ST_Y(ST_ClosestPoint(r.route_line, pp.p_a)) AS pickup_lat,
-                    ST_X(ST_ClosestPoint(r.route_line, pp.p_a)) AS pickup_lng,
-                    ST_Y(ST_ClosestPoint(r.route_line, pp.p_b)) AS dropoff_lat,
-                    ST_X(ST_ClosestPoint(r.route_line, pp.p_b)) AS dropoff_lng
-                FROM trip_routes r
-                JOIN users u ON u.id = r.driver_id
-                JOIN vehicles v ON v.driver_id = r.driver_id
-                CROSS JOIN passenger_points pp
-                WHERE r.status = 'ACTIVE'
-                  AND r.available_seats >= ?
-                  AND r.departure_time > NOW()
-                  AND ST_DWithin(r.route_line::geography, pp.p_a::geography, ?)
-                  AND ST_DWithin(r.route_line::geography, pp.p_b::geography, ?)
-            ),
-            scored AS (
-                SELECT
-                    c.*,
-                    GREATEST(100, ROUND(ST_Length(ST_LineSubstring(r.route_line, c.frac_a, c.frac_b)::geography))::INT) AS sub_distance_meters,
-                    (c.departure_time + (c.frac_a * c.duration_seconds) * INTERVAL '1 second') AS est_pickup_time,
-                    (c.departure_time + (c.frac_b * c.duration_seconds) * INTERVAL '1 second') AS est_dropoff_time,
-                    (0.60 * ((c.walk_origin_m + c.walk_dest_m) / 100.0)) +
-                    (0.40 * CASE
-                        WHEN EXTRACT(EPOCH FROM ((c.departure_time + (c.frac_b * c.duration_seconds) * INTERVAL '1 second') - ?)) <= 0
-                        THEN ABS(EXTRACT(EPOCH FROM ((c.departure_time + (c.frac_b * c.duration_seconds) * INTERVAL '1 second') - ?)) / 60.0)
-                        ELSE (EXTRACT(EPOCH FROM ((c.departure_time + (c.frac_b * c.duration_seconds) * INTERVAL '1 second') - ?)) / 60.0) * 4.0
-                    END) AS rank_score
-                FROM candidates c
-                JOIN trip_routes r ON r.id = c.id
-                WHERE c.frac_a < c.frac_b
-                  AND (c.departure_time + (c.frac_b * c.duration_seconds) * INTERVAL '1 second')
-                      <= (? + INTERVAL '15 minutes')
-            )
-            SELECT * FROM scored
-            ORDER BY rank_score ASC
-            LIMIT 10
-        """.trimIndent()
+        val sql = searchNearbySql()
 
         val conn = DatabaseFactory.currentJdbcConnection()
         val desiredTs = Timestamp.from(filter.desiredArrivalTime)
+        val maxArrivalAllowedTs = Timestamp.from(filter.desiredArrivalTime.plusSeconds(15L * 60L))
         val results = mutableListOf<RouteMatch>()
 
         conn.prepareStatement(sql).use { stmt ->
@@ -251,7 +200,7 @@ class ExposedRouteRepository : RouteRepositoryPort {
             stmt.setTimestamp(8, desiredTs)
             stmt.setTimestamp(9, desiredTs)
             stmt.setTimestamp(10, desiredTs)
-            stmt.setTimestamp(11, desiredTs)
+            stmt.setTimestamp(11, maxArrivalAllowedTs)
 
             stmt.executeQuery().use { rs ->
                 while (rs.next()) {
@@ -362,4 +311,60 @@ class ExposedRouteRepository : RouteRepositoryPort {
         createdAt = getTimestamp("created_at").toInstant(),
         paidAt = getTimestamp("paid_at")?.toInstant(),
     )
+
+    companion object {
+        internal fun searchNearbySql(): String = """
+            WITH passenger_points AS (
+                SELECT
+                    ST_SetSRID(ST_MakePoint(?, ?), 4326) AS p_a,
+                    ST_SetSRID(ST_MakePoint(?, ?), 4326) AS p_b
+            ),
+            candidates AS (
+                SELECT
+                    r.id,
+                    u.full_name AS driver_name,
+                    v.brand, v.model, v.plates, v.passenger_capacity,
+                    r.origin_name, r.destination_name, r.encoded_polyline,
+                    r.departure_time, r.duration_seconds, r.available_seats,
+                    ST_Distance(r.route_line::geography, pp.p_a::geography) AS walk_origin_m,
+                    ST_Distance(r.route_line::geography, pp.p_b::geography) AS walk_dest_m,
+                    ST_LineLocatePoint(r.route_line, pp.p_a) AS frac_a,
+                    ST_LineLocatePoint(r.route_line, pp.p_b) AS frac_b,
+                    ST_Y(ST_ClosestPoint(r.route_line, pp.p_a)) AS pickup_lat,
+                    ST_X(ST_ClosestPoint(r.route_line, pp.p_a)) AS pickup_lng,
+                    ST_Y(ST_ClosestPoint(r.route_line, pp.p_b)) AS dropoff_lat,
+                    ST_X(ST_ClosestPoint(r.route_line, pp.p_b)) AS dropoff_lng
+                FROM trip_routes r
+                JOIN users u ON u.id = r.driver_id
+                JOIN vehicles v ON v.driver_id = r.driver_id
+                CROSS JOIN passenger_points pp
+                WHERE r.status = 'ACTIVE'
+                  AND r.available_seats >= ?
+                  AND r.departure_time > NOW()
+                  AND ST_DWithin(r.route_line::geography, pp.p_a::geography, ?)
+                  AND ST_DWithin(r.route_line::geography, pp.p_b::geography, ?)
+            ),
+            scored AS (
+                SELECT
+                    c.*,
+                    GREATEST(100, ROUND(ST_Length(ST_LineSubstring(r.route_line, c.frac_a, c.frac_b)::geography)::numeric)::INT) AS sub_distance_meters,
+                    (c.departure_time + (c.frac_a * c.duration_seconds) * INTERVAL '1 second') AS est_pickup_time,
+                    (c.departure_time + (c.frac_b * c.duration_seconds) * INTERVAL '1 second') AS est_dropoff_time,
+                    (0.60 * ((c.walk_origin_m + c.walk_dest_m) / 100.0)) +
+                    (0.40 * CASE
+                        WHEN EXTRACT(EPOCH FROM ((c.departure_time + (c.frac_b * c.duration_seconds) * INTERVAL '1 second') - CAST(? AS TIMESTAMPTZ))) <= 0
+                        THEN ABS(EXTRACT(EPOCH FROM ((c.departure_time + (c.frac_b * c.duration_seconds) * INTERVAL '1 second') - CAST(? AS TIMESTAMPTZ))) / 60.0)
+                        ELSE (EXTRACT(EPOCH FROM ((c.departure_time + (c.frac_b * c.duration_seconds) * INTERVAL '1 second') - CAST(? AS TIMESTAMPTZ))) / 60.0) * 4.0
+                    END) AS rank_score
+                FROM candidates c
+                JOIN trip_routes r ON r.id = c.id
+                WHERE c.frac_a < c.frac_b
+                  AND (c.departure_time + (c.frac_b * c.duration_seconds) * INTERVAL '1 second')
+                      <= CAST(? AS TIMESTAMPTZ)
+            )
+            SELECT * FROM scored
+            ORDER BY rank_score ASC
+            LIMIT 10
+        """.trimIndent()
+    }
 }
