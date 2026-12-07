@@ -244,6 +244,33 @@
         },
         "url": "{{baseUrl}}/api/v1/payments/codi-webhook"
       }
+    },
+    {
+      "name": "14. Register Device FCM (/api/v1/devices)",
+      "request": {
+        "method": "POST",
+        "header": [
+          { "key": "Authorization", "value": "Bearer {{passengerToken}}" },
+          { "key": "Content-Type", "value": "application/json" }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"deviceToken\": \"fcm-device-token\",\n  \"platform\": \"ANDROID\",\n  \"deviceName\": \"Pixel 8\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/devices"
+      }
+    },
+    {
+      "name": "15. Contáctame Support Ticket (/api/v1/contact)",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Ana López\",\n  \"email\": \"ana@gmail.com\",\n  \"subject\": \"Ayuda con pago CoDi\",\n  \"message\": \"Consulta desde Contáctame de la app Android.\",\n  \"category\": \"SOPORTE\"\n}"
+        },
+        "url": "{{baseUrl}}/api/v1/contact"
+      }
     }
   ]
 }

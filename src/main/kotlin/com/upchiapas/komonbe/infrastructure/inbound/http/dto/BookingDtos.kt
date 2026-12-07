@@ -65,6 +65,11 @@ data class CodiWebhookRequestDto(
 )
 
 @Serializable
+data class PayCodiQrRequestDto(
+    val qrPayload: String,
+)
+
+@Serializable
 data class BookingConfirmationDto(
     val bookingId: Int,
     val routeId: Int,

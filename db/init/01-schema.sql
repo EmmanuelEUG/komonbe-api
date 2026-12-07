@@ -69,3 +69,26 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_active_booking_route_passenger
 
 CREATE INDEX IF NOT EXISTS idx_bookings_route ON bookings (route_id);
 CREATE INDEX IF NOT EXISTS idx_bookings_passenger ON bookings (passenger_id);
+
+CREATE TABLE IF NOT EXISTS contact_messages (
+    id SERIAL PRIMARY KEY,
+    user_id INT REFERENCES users(id) ON DELETE SET NULL,
+    name VARCHAR(120) NOT NULL,
+    email VARCHAR(150) NOT NULL,
+    subject VARCHAR(160) NOT NULL,
+    message TEXT NOT NULL,
+    category VARCHAR(20) NOT NULL DEFAULT 'SOPORTE',
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS user_devices (
+    id SERIAL PRIMARY KEY,
+    user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_token TEXT NOT NULL,
+    platform VARCHAR(30) NOT NULL DEFAULT 'ANDROID',
+    device_name VARCHAR(120) NOT NULL DEFAULT 'Android Device',
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_devices_user ON user_devices (user_id, active);

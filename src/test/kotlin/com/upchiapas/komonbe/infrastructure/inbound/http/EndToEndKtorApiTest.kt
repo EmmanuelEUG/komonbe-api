@@ -4,24 +4,32 @@ import com.upchiapas.komonbe.infrastructure.inbound.http.dto.AuthResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.BookingConfirmationDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.BookingDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.CodiOrderResponseDto
+import com.upchiapas.komonbe.infrastructure.inbound.http.dto.ContactMessageResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.CreateBookingRequestDto
+import com.upchiapas.komonbe.infrastructure.inbound.http.dto.CreateContactMessageRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.CreateRouteRequestDto
+import com.upchiapas.komonbe.infrastructure.inbound.http.dto.DeviceRegistrationResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.DriverRouteWithBookingsDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.ErrorResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.HealthResponseDto
+import com.upchiapas.komonbe.infrastructure.inbound.http.dto.PayCodiQrRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.PaymentStatusResponseDto
+import com.upchiapas.komonbe.infrastructure.inbound.http.dto.RegisterDeviceRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.RegisterRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.RegisterVehicleRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.RoutePreviewRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.RoutePreviewResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.RouteSearchResultDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.TripRouteResponseDto
+import com.upchiapas.komonbe.infrastructure.inbound.http.dto.UnregisterDeviceResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.UpdateFcmTokenRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.UpdateRouteStatusRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.UserProfileResponseDto
 import com.upchiapas.komonbe.module
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.delete
+import io.ktor.client.request.forms.submitForm
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
@@ -29,10 +37,12 @@ import io.ktor.client.request.patch
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.parameters
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.config.MapApplicationConfig
 import io.ktor.server.testing.testApplication
@@ -312,5 +322,149 @@ class EndToEndKtorApiTest {
             header(HttpHeaders.Authorization, "Bearer $passengerToken")
         }.body<List<BookingDto>>()
         assertTrue(myBookings.any { it.bookingId == activeBooking.bookingId && it.status == "PAID" })
+
+        // 16. Register & unregister push device via /api/v1/devices
+        val deviceRegResp = http.post("/api/v1/devices") {
+            header(HttpHeaders.Authorization, "Bearer $passengerToken")
+            contentType(ContentType.Application.Json)
+            setBody(RegisterDeviceRequestDto(deviceToken = "fcm_device_abc_123", platform = "ANDROID", deviceName = "Pixel 8"))
+        }
+        assertEquals(HttpStatusCode.Created, deviceRegResp.status)
+        assertTrue(deviceRegResp.body<DeviceRegistrationResponseDto>().active)
+
+        val deviceDelResp = http.delete("/api/v1/devices") {
+            header(HttpHeaders.Authorization, "Bearer $passengerToken")
+        }
+        assertEquals(HttpStatusCode.OK, deviceDelResp.status)
+        assertTrue(deviceDelResp.body<UnregisterDeviceResponseDto>().unregistered)
+
+        // 17. Contáctame public & authenticated endpoints
+        val contactResp = http.post("/api/v1/contact") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateContactMessageRequestDto(
+                    name = "Ana López",
+                    email = "ana.pasajero@hotmail.com",
+                    subject = "Duda sobre pago CoDi",
+                    message = "Necesito confirmar que el QR CoDi tiene cero comisiones.",
+                    category = "SOPORTE",
+                ),
+            )
+        }
+        assertEquals(HttpStatusCode.Created, contactResp.status)
+        val createdTicket = contactResp.body<ContactMessageResponseDto>()
+        assertEquals("SOPORTE", createdTicket.category)
+
+        // 18. In-app Passenger QR scan CoDi sandbox settlement (end-to-end on a second booking)
+        val secondRouteResp = http.post("/api/v1/routes") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateRouteRequestDto(
+                    originName = "Parque Central",
+                    destinationName = "Suchiapa",
+                    originLat = 16.7538,
+                    originLng = -93.1160,
+                    destinationLat = 16.6250,
+                    destinationLng = -93.1000,
+                    departureTime = Instant.now().plusSeconds(14400).toString(),
+                    availableSeats = 2,
+                ),
+            )
+        }
+        assertEquals(HttpStatusCode.Created, secondRouteResp.status)
+        val secondRoute = secondRouteResp.body<TripRouteResponseDto>()
+
+        // Role check: passenger cannot DELETE driver route (403 Forbidden)
+        val forbiddenDelete = http.delete("/api/v1/routes/${secondRoute.id}") {
+            header(HttpHeaders.Authorization, "Bearer $passengerToken")
+        }
+        assertEquals(HttpStatusCode.Forbidden, forbiddenDelete.status)
+
+        val secondBooking = http.post("/api/v1/bookings") {
+            header(HttpHeaders.Authorization, "Bearer $passengerToken")
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateBookingRequestDto(
+                    routeId = secondRoute.id,
+                    pickupLat = match.pickupLat,
+                    pickupLng = match.pickupLng,
+                    dropoffLat = match.dropoffLat,
+                    dropoffLng = match.dropoffLng,
+                ),
+            )
+        }.body<BookingDto>()
+
+        val secondOrder = http.post("/api/v1/bookings/${secondBooking.bookingId}/codi-order") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+        }.body<CodiOrderResponseDto>()
+        assertTrue(secondOrder.qrPayload.contains("/sandbox/codi/pay?ref="))
+
+        // Sandbox checkout page renders cleanly on GET
+        val htmlPage = http.get(secondOrder.qrPayload.removePrefix("http://localhost:8080"))
+        assertEquals(HttpStatusCode.OK, htmlPage.status)
+        assertTrue(htmlPage.bodyAsText().contains(secondOrder.codiReference))
+
+        // Passenger scans QR in-app and settles via POST /api/v1/bookings/codi-pay
+        val scanPayResp = http.post("/api/v1/bookings/codi-pay") {
+            header(HttpHeaders.Authorization, "Bearer $passengerToken")
+            contentType(ContentType.Application.Json)
+            setBody(PayCodiQrRequestDto(qrPayload = secondOrder.qrPayload))
+        }
+        assertEquals(HttpStatusCode.OK, scanPayResp.status)
+        assertEquals("PAID", scanPayResp.body<BookingConfirmationDto>().status)
+
+        // 19. Phone camera web checkout POST /sandbox/codi/pay settles a third booking (second passenger) & rejects invalid sig
+        val passenger2Token = http.post("/api/v1/auth/register") {
+            contentType(ContentType.Application.Json)
+            setBody(
+                RegisterRequestDto(
+                    fullName = "Carlos Pasajero",
+                    email = "carlos.pasajero2@gmail.com",
+                    password = "Password123!",
+                    role = "PASSENGER",
+                ),
+            )
+        }.body<AuthResponseDto>().accessToken
+
+        val thirdBooking = http.post("/api/v1/bookings") {
+            header(HttpHeaders.Authorization, "Bearer $passenger2Token")
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateBookingRequestDto(
+                    routeId = secondRoute.id,
+                    pickupLat = match.pickupLat,
+                    pickupLng = match.pickupLng,
+                    dropoffLat = match.dropoffLat,
+                    dropoffLng = match.dropoffLng,
+                ),
+            )
+        }.body<BookingDto>()
+        val thirdOrder = http.post("/api/v1/bookings/${thirdBooking.bookingId}/codi-order") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+        }.body<CodiOrderResponseDto>()
+        val queryString = thirdOrder.qrPayload.substringAfter("?")
+        val paramsMap = queryString.split("&").associate {
+            val idx = it.indexOf('=')
+            it.substring(0, idx) to it.substring(idx + 1)
+        }
+        val forgedWebPost = http.submitForm(
+            url = "/sandbox/codi/pay",
+            formParameters = parameters {
+                append("ref", paramsMap.getValue("ref"))
+                append("sig", "tampered_signature")
+            },
+        )
+        assertEquals(HttpStatusCode.Unauthorized, forgedWebPost.status)
+
+        val validWebPost = http.submitForm(
+            url = "/sandbox/codi/pay",
+            formParameters = parameters {
+                append("ref", paramsMap.getValue("ref"))
+                append("sig", paramsMap.getValue("sig"))
+            },
+        )
+        assertEquals(HttpStatusCode.OK, validWebPost.status)
+        assertTrue(validWebPost.bodyAsText().contains("PAGO CODI ACREDITADO"))
     }
 }

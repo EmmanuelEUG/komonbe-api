@@ -42,7 +42,18 @@ class ProcessCodiWebhookUseCase(
         val existing = bookingRepo.findByCodiReference(codiReference)
             ?: throw NotFoundException("Orden CoDi $codiReference no encontrada", code = "CODI_ORDER_NOT_FOUND")
 
-        // Idempotent handling when webhook retries arrive for an already settled booking
+        val normalizedStatus = if (paymentStatus.uppercase() == "PAID") BookingStatus.PAID else BookingStatus.FAILED
+        return settleBooking(existing, normalizedStatus, providerTransactionId)
+    }
+
+    /**
+     * Applies an idempotent CoDi payment transition and sends bilateral Push FCM notifications.
+     */
+    suspend fun settleBooking(
+        existing: Booking,
+        targetStatus: BookingStatus,
+        providerTransactionId: String?,
+    ): BookingConfirmation {
         if (existing.status == BookingStatus.PAID) {
             return BookingConfirmation(
                 bookingId = existing.id,
@@ -56,17 +67,15 @@ class ProcessCodiWebhookUseCase(
             )
         }
 
-        val normalizedStatus = if (paymentStatus.uppercase() == "PAID") BookingStatus.PAID else BookingStatus.FAILED
-        val settledAt = if (normalizedStatus == BookingStatus.PAID) Instant.now() else null
-
+        val settledAt = if (targetStatus == BookingStatus.PAID) Instant.now() else null
         val updated = bookingRepo.markPaymentResult(
-            codiReference = codiReference,
-            status = normalizedStatus,
+            codiReference = existing.codiReference.orEmpty(),
+            status = targetStatus,
             providerTxId = providerTransactionId,
             paidAt = settledAt,
         )
 
-        if (normalizedStatus != BookingStatus.PAID) {
+        if (targetStatus != BookingStatus.PAID) {
             return BookingConfirmation(
                 bookingId = updated.id,
                 routeId = updated.routeId,

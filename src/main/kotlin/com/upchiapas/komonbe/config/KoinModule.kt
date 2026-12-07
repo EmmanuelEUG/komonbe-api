@@ -9,8 +9,13 @@ import com.upchiapas.komonbe.application.booking.CancelReservationUseCase
 import com.upchiapas.komonbe.application.booking.CheckPaymentStatusUseCase
 import com.upchiapas.komonbe.application.booking.CreateDriverCodiOrderUseCase
 import com.upchiapas.komonbe.application.booking.GetPassengerBookingsUseCase
+import com.upchiapas.komonbe.application.booking.PayBookingByCodiQrUseCase
 import com.upchiapas.komonbe.application.booking.ProcessCodiWebhookUseCase
 import com.upchiapas.komonbe.application.booking.ReserveSeatUseCase
+import com.upchiapas.komonbe.application.contact.GetMyContactMessagesUseCase
+import com.upchiapas.komonbe.application.contact.SubmitContactMessageUseCase
+import com.upchiapas.komonbe.application.device.RegisterDeviceUseCase
+import com.upchiapas.komonbe.application.device.UnregisterDeviceUseCase
 import com.upchiapas.komonbe.application.routes.GetDriverRoutesUseCase
 import com.upchiapas.komonbe.application.routes.GetRouteDetailsUseCase
 import com.upchiapas.komonbe.application.routes.PreviewRouteUseCase
@@ -19,6 +24,8 @@ import com.upchiapas.komonbe.application.routes.SearchRoutesUseCase
 import com.upchiapas.komonbe.application.routes.UpdateRouteStatusUseCase
 import com.upchiapas.komonbe.domain.port.BookingRepositoryPort
 import com.upchiapas.komonbe.domain.port.CodiPaymentPort
+import com.upchiapas.komonbe.domain.port.ContactRepositoryPort
+import com.upchiapas.komonbe.domain.port.DeviceRepositoryPort
 import com.upchiapas.komonbe.domain.port.NoOpRealtimeEventPort
 import com.upchiapas.komonbe.domain.port.PasswordHasherPort
 import com.upchiapas.komonbe.domain.port.PushNotificationPort
@@ -30,9 +37,13 @@ import com.upchiapas.komonbe.domain.port.UserRepositoryPort
 import com.upchiapas.komonbe.infrastructure.outbound.maps.GoogleRoutesAdapter
 import com.upchiapas.komonbe.infrastructure.outbound.payments.PeyCodiAdapter
 import com.upchiapas.komonbe.infrastructure.outbound.persistence.ExposedBookingRepository
+import com.upchiapas.komonbe.infrastructure.outbound.persistence.ExposedContactRepository
+import com.upchiapas.komonbe.infrastructure.outbound.persistence.ExposedDeviceRepository
 import com.upchiapas.komonbe.infrastructure.outbound.persistence.ExposedRouteRepository
 import com.upchiapas.komonbe.infrastructure.outbound.persistence.ExposedUserRepository
 import com.upchiapas.komonbe.infrastructure.outbound.persistence.InMemoryBookingRepository
+import com.upchiapas.komonbe.infrastructure.outbound.persistence.InMemoryContactRepository
+import com.upchiapas.komonbe.infrastructure.outbound.persistence.InMemoryDeviceRepository
 import com.upchiapas.komonbe.infrastructure.outbound.persistence.InMemoryPersistenceStore
 import com.upchiapas.komonbe.infrastructure.outbound.persistence.InMemoryRouteRepository
 import com.upchiapas.komonbe.infrastructure.outbound.persistence.InMemoryUserRepository
@@ -90,11 +101,15 @@ fun buildKomonBeModule(appConfig: AppConfig, httpClient: HttpClient): Module = m
         single<UserRepositoryPort> { ExposedUserRepository() }
         single<RouteRepositoryPort> { ExposedRouteRepository() }
         single<BookingRepositoryPort> { ExposedBookingRepository() }
+        single<ContactRepositoryPort> { ExposedContactRepository() }
+        single<DeviceRepositoryPort> { ExposedDeviceRepository() }
     } else {
         single { InMemoryPersistenceStore() }
         single<UserRepositoryPort> { InMemoryUserRepository(get()) }
         single<RouteRepositoryPort> { InMemoryRouteRepository(get()) }
         single<BookingRepositoryPort> { InMemoryBookingRepository(get()) }
+        single<ContactRepositoryPort> { InMemoryContactRepository(get()) }
+        single<DeviceRepositoryPort> { InMemoryDeviceRepository(get()) }
     }
 
     // Security adapters
@@ -122,6 +137,7 @@ fun buildKomonBeModule(appConfig: AppConfig, httpClient: HttpClient): Module = m
             apiKey = appConfig.peyApiKey,
             webhookSecret = appConfig.peyWebhookSecret,
             publicBaseUrl = appConfig.publicBaseUrl,
+            sandboxSigningSecret = appConfig.peyWebhookSecret.ifBlank { appConfig.jwtSecret },
         )
     }
     single<PushNotificationPort> {
@@ -154,4 +170,11 @@ fun buildKomonBeModule(appConfig: AppConfig, httpClient: HttpClient): Module = m
     factory { CreateDriverCodiOrderUseCase(get(), get()) }
     factory { CheckPaymentStatusUseCase(get()) }
     factory { ProcessCodiWebhookUseCase(get(), get(), get(), get(), get()) }
+    factory { PayBookingByCodiQrUseCase(get(), get(), get(), get()) }
+
+    // Support / Contact & Devices use cases
+    factory { SubmitContactMessageUseCase(get()) }
+    factory { GetMyContactMessagesUseCase(get()) }
+    factory { RegisterDeviceUseCase(get(), get()) }
+    factory { UnregisterDeviceUseCase(get(), get()) }
 }

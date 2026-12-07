@@ -9,8 +9,13 @@ import com.upchiapas.komonbe.application.booking.CancelReservationUseCase
 import com.upchiapas.komonbe.application.booking.CheckPaymentStatusUseCase
 import com.upchiapas.komonbe.application.booking.CreateDriverCodiOrderUseCase
 import com.upchiapas.komonbe.application.booking.GetPassengerBookingsUseCase
+import com.upchiapas.komonbe.application.booking.PayBookingByCodiQrUseCase
 import com.upchiapas.komonbe.application.booking.ProcessCodiWebhookUseCase
 import com.upchiapas.komonbe.application.booking.ReserveSeatUseCase
+import com.upchiapas.komonbe.application.contact.GetMyContactMessagesUseCase
+import com.upchiapas.komonbe.application.contact.SubmitContactMessageUseCase
+import com.upchiapas.komonbe.application.device.RegisterDeviceUseCase
+import com.upchiapas.komonbe.application.device.UnregisterDeviceUseCase
 import com.upchiapas.komonbe.application.routes.GetDriverRoutesUseCase
 import com.upchiapas.komonbe.application.routes.GetRouteDetailsUseCase
 import com.upchiapas.komonbe.application.routes.PreviewRouteUseCase
@@ -20,6 +25,9 @@ import com.upchiapas.komonbe.application.routes.UpdateRouteStatusUseCase
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.HealthResponseDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.routes.authPublicRoutes
 import com.upchiapas.komonbe.infrastructure.inbound.http.routes.bookingProtectedRoutes
+import com.upchiapas.komonbe.infrastructure.inbound.http.routes.contactProtectedRoutes
+import com.upchiapas.komonbe.infrastructure.inbound.http.routes.contactPublicRoutes
+import com.upchiapas.komonbe.infrastructure.inbound.http.routes.deviceProtectedRoutes
 import com.upchiapas.komonbe.infrastructure.inbound.http.routes.paymentWebhookRoutes
 import com.upchiapas.komonbe.infrastructure.inbound.http.routes.tripRoutes
 import com.upchiapas.komonbe.infrastructure.inbound.http.routes.userProtectedRoutes
@@ -56,6 +64,12 @@ fun Application.configureRouting(appConfig: AppConfig) {
     val createDriverCodiOrder by inject<CreateDriverCodiOrderUseCase>()
     val checkPaymentStatus by inject<CheckPaymentStatusUseCase>()
     val processCodiWebhook by inject<ProcessCodiWebhookUseCase>()
+    val payBookingByCodiQr by inject<PayBookingByCodiQrUseCase>()
+
+    val submitContactMessage by inject<SubmitContactMessageUseCase>()
+    val getMyContactMessages by inject<GetMyContactMessagesUseCase>()
+    val registerDevice by inject<RegisterDeviceUseCase>()
+    val unregisterDevice by inject<UnregisterDeviceUseCase>()
 
     routing {
         get("/health") {
@@ -78,13 +92,16 @@ fun Application.configureRouting(appConfig: AppConfig) {
 
         swaggerUI(path = "swagger", swaggerFile = "openapi/documentation.yaml")
 
-        // Public authentication & api.pey webhook routes
+        // Public authentication, contact support & api.pey / CoDi Sandbox routes
         authPublicRoutes(registerUser, loginUser)
-        paymentWebhookRoutes(processCodiWebhook)
+        contactPublicRoutes(submitContactMessage)
+        paymentWebhookRoutes(processCodiWebhook, payBookingByCodiQr)
 
         // Authenticated /api/v1 endpoints protected by Bearer JWT
         authenticate("auth-jwt") {
             userProtectedRoutes(getUserProfile, updateVehicle, updateFcmToken)
+            deviceProtectedRoutes(registerDevice, unregisterDevice)
+            contactProtectedRoutes(submitContactMessage, getMyContactMessages)
             tripRoutes(
                 previewRoute = previewRoute,
                 publishRoute = publishRoute,
@@ -99,6 +116,7 @@ fun Application.configureRouting(appConfig: AppConfig) {
                 getPassengerBookings = getPassengerBookings,
                 createDriverCodiOrder = createDriverCodiOrder,
                 checkPaymentStatus = checkPaymentStatus,
+                payBookingByCodiQr = payBookingByCodiQr,
             )
             // realtimeRoutes(...) deshabilitado ("por implementar"): reemplazado por Firebase FCM + Realtime DB
         }

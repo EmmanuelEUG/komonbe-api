@@ -17,6 +17,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.time.Instant
 import javax.crypto.Mac
@@ -51,7 +53,8 @@ private data class BanxicoLocalQrPayload(
 
 /**
  * CoDi payment adapter integrating api.pey (test or production environment determined by PEY_BASE_URL/PEY_API_KEY).
- * When PEY_API_KEY is empty in local development, builds a compliant Banxico CoDi JSON QR payload locally.
+ * When PEY_API_KEY is empty in sandbox/development, generates a signed interactive CoDi Sandbox checkout URL
+ * hosted by the KomonBe API so scanning the QR from a passenger phone or camera activates real payment settlement.
  */
 class PeyCodiAdapter(
     private val httpClient: HttpClient,
@@ -59,9 +62,24 @@ class PeyCodiAdapter(
     private val apiKey: String,
     private val webhookSecret: String,
     private val publicBaseUrl: String,
+    private val sandboxSigningSecret: String = webhookSecret.ifBlank { "komonbe-sandbox-hmac-default" },
 ) : CodiPaymentPort {
     private val logger = LoggerFactory.getLogger(PeyCodiAdapter::class.java)
     private val compactJson = Json { encodeDefaults = true }
+
+    override fun isSandboxMode(): Boolean = apiKey.isBlank()
+
+    override fun generateSandboxSignature(codiReference: String): String =
+        hmacSha256Hex(sandboxSigningSecret, "codi-sandbox:$codiReference")
+
+    override fun verifySandboxSignature(codiReference: String, signature: String?): Boolean {
+        val provided = signature?.trim()?.takeIf { it.isNotBlank() } ?: return false
+        val expected = generateSandboxSignature(codiReference)
+        return MessageDigest.isEqual(
+            expected.lowercase().toByteArray(Charsets.UTF_8),
+            provided.lowercase().toByteArray(Charsets.UTF_8),
+        )
+    }
 
     override suspend fun createQrCharge(
         bookingId: Int,
@@ -71,17 +89,14 @@ class PeyCodiAdapter(
         description: String,
     ): CodiCharge {
         if (apiKey.isBlank()) {
-            logger.info("PEY_API_KEY no configurada; generando payload CoDi local para ref={}", codiReference)
-            val qrJson = compactJson.encodeToString(
-                BanxicoLocalQrPayload(
-                    amo = amountMxn,
-                    des = description,
-                    ref = codiReference,
-                ),
-            )
+            logger.info("PEY_API_KEY no configurada; generando QR CoDi Sandbox interactivo para ref={}", codiReference)
+            val encodedRef = URLEncoder.encode(codiReference, StandardCharsets.UTF_8)
+            val sig = generateSandboxSignature(codiReference)
+            val normalizedPublic = publicBaseUrl.trimEnd('/')
+            val sandboxCheckoutUrl = "$normalizedPublic/sandbox/codi/pay?ref=$encodedRef&sig=$sig"
             return CodiCharge(
                 codiReference = codiReference,
-                qrPayload = qrJson,
+                qrPayload = sandboxCheckoutUrl,
                 paymentProvider = "api.pey",
                 expiresAt = Instant.now().plusSeconds(600),
             )
@@ -131,14 +146,18 @@ class PeyCodiAdapter(
             return true
         }
         val provided = signatureHeader?.trim()?.removePrefix("sha256=") ?: return false
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(webhookSecret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
-        val digestHex = mac.doFinal(rawBody.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+        val digestHex = hmacSha256Hex(webhookSecret, rawBody)
 
         return MessageDigest.isEqual(
             digestHex.lowercase().toByteArray(Charsets.UTF_8),
             provided.lowercase().toByteArray(Charsets.UTF_8),
         )
+    }
+
+    private fun hmacSha256Hex(secret: String, data: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(secret.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+        return mac.doFinal(data.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
     }
 }

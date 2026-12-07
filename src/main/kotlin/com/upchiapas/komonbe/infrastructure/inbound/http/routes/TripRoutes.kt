@@ -9,6 +9,7 @@ import com.upchiapas.komonbe.application.routes.UpdateRouteStatusUseCase
 import com.upchiapas.komonbe.domain.exception.ValidationException
 import com.upchiapas.komonbe.domain.model.GeoPoint
 import com.upchiapas.komonbe.domain.model.GeoSearchFilter
+import com.upchiapas.komonbe.domain.model.RouteStatus
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.CreateRouteRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.RoutePreviewRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.UpdateRouteStatusRequestDto
@@ -20,6 +21,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.patch
 import io.ktor.server.routing.post
@@ -102,6 +104,16 @@ fun Route.tripRoutes(
                 targetStatus = parseRouteStatus(request.status),
             )
             call.respond(HttpStatusCode.OK, updated.toResponse())
+        }
+
+        delete("/{routeId}") {
+            val routeId = call.requireIntPathParam("routeId")
+            val cancelled = updateRouteStatus(
+                routeId = routeId,
+                driverId = call.userId(),
+                targetStatus = RouteStatus.CANCELLED,
+            )
+            call.respond(HttpStatusCode.OK, cancelled.toResponse())
         }
     }
 }

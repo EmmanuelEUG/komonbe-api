@@ -15,4 +15,10 @@ interface CodiPaymentPort {
     ): CodiCharge
 
     fun verifyWebhookSignature(rawBody: String, signatureHeader: String?): Boolean
+
+    fun isSandboxMode(): Boolean = true
+
+    fun generateSandboxSignature(codiReference: String): String = ""
+
+    fun verifySandboxSignature(codiReference: String, signature: String?): Boolean = true
 }
