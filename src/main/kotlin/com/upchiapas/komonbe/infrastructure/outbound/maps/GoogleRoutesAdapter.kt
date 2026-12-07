@@ -7,14 +7,17 @@ import com.upchiapas.komonbe.domain.port.RoutingProviderPort
 import com.upchiapas.komonbe.domain.service.GeoSpatialMath
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import org.slf4j.LoggerFactory
+import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -22,6 +25,7 @@ import kotlin.math.roundToInt
 private data class GoogleComputeRoutesRequest(
     val origin: GoogleWaypoint,
     val destination: GoogleWaypoint,
+    val intermediates: List<GoogleWaypoint> = emptyList(),
     val travelMode: String = "DRIVE",
     val routingPreference: String = "TRAFFIC_AWARE",
 )
@@ -59,22 +63,56 @@ private data class GooglePolylineData(
     val encodedPolyline: String = "",
 )
 
+@Serializable
+private data class OsrmRouteResponse(
+    val code: String = "",
+    val routes: List<OsrmRouteItem> = emptyList(),
+)
+
+@Serializable
+private data class OsrmRouteItem(
+    val distance: Double = 0.0,
+    val duration: Double = 0.0,
+    val geometry: String = "",
+)
+
 /**
- * Outbound adapter invoking Google Routes API v2 when GOOGLE_MAPS_SERVER_KEY is configured,
- * falling back to deterministic geodesic route synthesis for zero-key local execution.
+ * Outbound routing adapter:
+ * - Uses Google Routes API v2 when `GOOGLE_MAPS_SERVER_KEY` is configured.
+ * - Otherwise computes real shortest road trajectories over OpenStreetMap via OSRM
+ *   (including intermediate driver waypoints in order), falling back cleanly to segmented
+ *   geodesic interpolation only if external routing is unreachable.
  */
 class GoogleRoutesAdapter(
     private val httpClient: HttpClient,
     private val apiKey: String,
+    private val osrmBaseUrl: String = "https://router.project-osrm.org",
 ) : RoutingProviderPort {
     private val logger = LoggerFactory.getLogger(GoogleRoutesAdapter::class.java)
 
-    override suspend fun computeRoute(origin: GeoPoint, destination: GeoPoint): ComputedPolyline {
-        if (apiKey.isBlank()) {
-            logger.debug("GOOGLE_MAPS_SERVER_KEY no configurada; calculando polilínea geodésica local")
-            return computeLocalFallback(origin, destination)
+    override suspend fun computeRoute(
+        origin: GeoPoint,
+        destination: GeoPoint,
+        waypoints: List<GeoPoint>,
+    ): ComputedPolyline {
+        if (apiKey.isNotBlank()) {
+            return computeGoogleRoute(origin, destination, waypoints)
         }
 
+        val osrmResult = runCatching { computeOsrmRoute(origin, destination, waypoints) }
+            .onFailure { ex ->
+                logger.warn("OSRM no disponible ({}); usando fallback segmentado local", ex.message)
+            }
+            .getOrNull()
+
+        return osrmResult ?: computeLocalFallback(origin, destination, waypoints)
+    }
+
+    private suspend fun computeGoogleRoute(
+        origin: GeoPoint,
+        destination: GeoPoint,
+        waypoints: List<GeoPoint>,
+    ): ComputedPolyline {
         val response = try {
             httpClient.post("https://routes.googleapis.com/directions/v2:computeRoutes") {
                 contentType(ContentType.Application.Json)
@@ -84,6 +122,9 @@ class GoogleRoutesAdapter(
                     GoogleComputeRoutesRequest(
                         origin = GoogleWaypoint(GoogleLocationWrapper(GoogleLatLng(origin.lat, origin.lng))),
                         destination = GoogleWaypoint(GoogleLocationWrapper(GoogleLatLng(destination.lat, destination.lng))),
+                        intermediates = waypoints.map { wp ->
+                            GoogleWaypoint(GoogleLocationWrapper(GoogleLatLng(wp.lat, wp.lng)))
+                        },
                     ),
                 )
             }
@@ -105,7 +146,7 @@ class GoogleRoutesAdapter(
         val durationSeconds = firstRoute.duration.removeSuffix("s").toIntOrNull()
             ?: max(60, (firstRoute.distanceMeters / 9.7).roundToInt())
 
-        val decodedPoints = GeoSpatialMath.decodePolyline(encoded).ifEmpty { listOf(origin, destination) }
+        val decodedPoints = GeoSpatialMath.decodePolyline(encoded).ifEmpty { listOf(origin) + waypoints + destination }
 
         return ComputedPolyline(
             encodedPolyline = encoded,
@@ -115,10 +156,63 @@ class GoogleRoutesAdapter(
         )
     }
 
-    private fun computeLocalFallback(origin: GeoPoint, destination: GeoPoint): ComputedPolyline {
-        val points = GeoSpatialMath.interpolateLine(origin, destination, segments = 10)
+    private suspend fun computeOsrmRoute(
+        origin: GeoPoint,
+        destination: GeoPoint,
+        waypoints: List<GeoPoint>,
+    ): ComputedPolyline? {
+        val ordered = listOf(origin) + waypoints + destination
+        val coordsParam = ordered.joinToString(";") { point ->
+            String.format(Locale.US, "%.6f,%.6f", point.lng, point.lat)
+        }
+        val url = "${osrmBaseUrl.trimEnd('/')}/route/v1/driving/$coordsParam?overview=full&geometries=polyline"
+
+        val response = withTimeout(5_000L) {
+            httpClient.get(url)
+        }
+        if (!response.status.isSuccess()) {
+            logger.warn("OSRM respondió con HTTP {}", response.status.value)
+            return null
+        }
+
+        val payload = response.body<OsrmRouteResponse>()
+        if (!payload.code.equals("Ok", ignoreCase = true)) {
+            logger.warn("OSRM devolvió código {}", payload.code)
+            return null
+        }
+
+        val route = payload.routes.firstOrNull() ?: return null
+        if (route.geometry.isBlank()) return null
+
+        val decodedPoints = GeoSpatialMath.decodePolyline(route.geometry)
+        if (decodedPoints.size < 2) return null
+
+        val distanceMeters = max(100, route.distance.roundToInt())
+        val durationSeconds = max(60, route.duration.roundToInt())
+        return ComputedPolyline(
+            encodedPolyline = route.geometry,
+            points = decodedPoints,
+            distanceMeters = distanceMeters,
+            durationSeconds = durationSeconds,
+        )
+    }
+
+    private fun computeLocalFallback(
+        origin: GeoPoint,
+        destination: GeoPoint,
+        waypoints: List<GeoPoint>,
+    ): ComputedPolyline {
+        val orderedStops = listOf(origin) + waypoints + destination
+        val points = mutableListOf<GeoPoint>()
+        for (i in 0 until orderedStops.lastIndex) {
+            val leg = GeoSpatialMath.interpolateLine(orderedStops[i], orderedStops[i + 1], segments = 8)
+            if (i > 0 && points.isNotEmpty()) {
+                points.addAll(leg.drop(1))
+            } else {
+                points.addAll(leg)
+            }
+        }
         val straightMeters = GeoSpatialMath.totalPolylineMeters(points)
-        // Urban road tortuosity factor ensures realistic street distance estimates in local tests
         val roadMeters = max(150, (straightMeters * 1.22).roundToInt())
         val durationSeconds = max(120, (roadMeters / 9.5).roundToInt())
         val encoded = GeoSpatialMath.encodePolyline(points)

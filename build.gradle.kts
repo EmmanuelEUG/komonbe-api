@@ -52,9 +52,9 @@ dependencies {
     implementation("io.ktor:ktor-server-swagger-jvm:$ktorVersion")
     implementation("io.ktor:ktor-server-websockets-jvm:$ktorVersion")
 
-    // Ktor Client (Google Routes + api.pey CoDi)
+    // Ktor Client (Google Routes + OSRM + api.pey CoDi)
     implementation("io.ktor:ktor-client-core-jvm:$ktorVersion")
-    implementation("io.ktor:ktor-client-cio-jvm:$ktorVersion")
+    implementation("io.ktor:ktor-client-java-jvm:$ktorVersion")
     implementation("io.ktor:ktor-client-content-negotiation-jvm:$ktorVersion")
 
     // Koin DI

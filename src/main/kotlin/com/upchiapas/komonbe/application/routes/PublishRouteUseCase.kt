@@ -23,6 +23,7 @@ data class PublishRouteCommand(
     val destination: GeoPoint,
     val departureTime: Instant,
     val availableSeats: Int,
+    val waypoints: List<GeoPoint> = emptyList(),
 )
 
 /**
@@ -54,11 +55,19 @@ class PublishRouteUseCase(
             errors["availableSeats"] =
                 "Los asientos ofertados deben estar entre 1 y la capacidad del vehículo (${vehicle.passengerCapacity})"
         }
+        if (command.waypoints.size > 26) {
+            errors["waypoints"] = "Puedes agregar máximo 26 puntos intermedios (A-Z)"
+        }
+        if ((listOf(command.origin) + command.waypoints + command.destination)
+                .any { it.lat !in -90.0..90.0 || it.lng !in -180.0..180.0 }
+        ) {
+            errors["waypoints"] = "Alguna coordenada de origen, desvío o destino es inválida"
+        }
         if (errors.isNotEmpty()) {
             throw ValidationException(errors.values.first(), fieldErrors = errors)
         }
 
-        val computed = routingProvider.computeRoute(command.origin, command.destination)
+        val computed = routingProvider.computeRoute(command.origin, command.destination, command.waypoints)
         if (computed.distanceMeters < 100) {
             throw ValidationException("La distancia mínima de la ruta debe ser al menos 100 metros")
         }

@@ -67,15 +67,15 @@ paths:
     post:
       security:
         - bearerAuth: []
-      summary: Previsualizar ruta y cálculo colaborativo antes de publicar
+      summary: Previsualizar ruta real más corta (con waypoints A-Z opcionales) y cálculo colaborativo
       responses:
         '200':
-          description: Polilínea y desglose TCO por asiento
+          description: Polilínea, distancia real y desglose TCO por asiento
   /api/v1/routes:
     post:
       security:
         - bearerAuth: []
-      summary: Publicar nueva ruta directa (conductor)
+      summary: Publicar nueva ruta del conductor (con waypoints A-Z opcionales)
       responses:
         '201':
           description: Ruta publicada

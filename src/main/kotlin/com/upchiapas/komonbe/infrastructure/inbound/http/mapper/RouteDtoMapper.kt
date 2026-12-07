@@ -37,6 +37,7 @@ fun CreateRouteRequestDto.toCommand(driverId: Int): PublishRouteCommand {
         destination = GeoPoint(destinationLat, destinationLng),
         departureTime = parsedDeparture,
         availableSeats = availableSeats,
+        waypoints = waypoints.map { GeoPoint(it.lat, it.lng) },
     )
 }
 

@@ -26,7 +26,12 @@ class PreviewRouteUseCase(
     private val userRepo: UserRepositoryPort,
     private val routingProvider: RoutingProviderPort,
 ) {
-    suspend operator fun invoke(driverId: Int, origin: GeoPoint, destination: GeoPoint): RoutePreviewResult {
+    suspend operator fun invoke(
+        driverId: Int,
+        origin: GeoPoint,
+        destination: GeoPoint,
+        waypoints: List<GeoPoint> = emptyList(),
+    ): RoutePreviewResult {
         val user = userRepo.findById(driverId)
             ?: throw AuthorizationException("Sesión no válida")
         if (user.role != UserRole.DRIVER) {
@@ -35,9 +40,9 @@ class PreviewRouteUseCase(
         val vehicle = user.vehicle
             ?: throw ValidationException("Debes registrar un vehículo antes de calcular una ruta", code = "MISSING_VEHICLE")
 
-        validateCoordinates(origin, destination)
+        validateCoordinates(origin, destination, waypoints)
 
-        val computed = routingProvider.computeRoute(origin, destination)
+        val computed = routingProvider.computeRoute(origin, destination, waypoints)
         val fare = FareProrationService.calculate(computed.distanceMeters, vehicle.passengerCapacity)
         return RoutePreviewResult(
             encodedPolyline = computed.encodedPolyline,
@@ -47,11 +52,17 @@ class PreviewRouteUseCase(
         )
     }
 
-    private fun validateCoordinates(origin: GeoPoint, destination: GeoPoint) {
-        if (origin.lat !in -90.0..90.0 || origin.lng !in -180.0..180.0 ||
-            destination.lat !in -90.0..90.0 || destination.lng !in -180.0..180.0
-        ) {
-            throw ValidationException("Las coordenadas de origen o destino no son válidas")
+    private fun validateCoordinates(
+        origin: GeoPoint,
+        destination: GeoPoint,
+        waypoints: List<GeoPoint>,
+    ) {
+        if (waypoints.size > 26) {
+            throw ValidationException("Puedes agregar máximo 26 puntos intermedios (A-Z)")
+        }
+        val allPoints = listOf(origin) + waypoints + destination
+        if (allPoints.any { it.lat !in -90.0..90.0 || it.lng !in -180.0..180.0 }) {
+            throw ValidationException("Las coordenadas de la ruta no son válidas")
         }
     }
 }

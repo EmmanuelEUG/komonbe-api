@@ -3,11 +3,18 @@ package com.upchiapas.komonbe.infrastructure.inbound.http.dto
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class WaypointDto(
+    val lat: Double,
+    val lng: Double,
+)
+
+@Serializable
 data class RoutePreviewRequestDto(
     val originLat: Double,
     val originLng: Double,
     val destinationLat: Double,
     val destinationLng: Double,
+    val waypoints: List<WaypointDto> = emptyList(),
 )
 
 @Serializable
@@ -31,6 +38,7 @@ data class CreateRouteRequestDto(
     val destinationLng: Double,
     val departureTime: String,
     val availableSeats: Int,
+    val waypoints: List<WaypointDto> = emptyList(),
 )
 
 @Serializable

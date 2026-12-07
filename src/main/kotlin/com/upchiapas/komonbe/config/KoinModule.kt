@@ -51,7 +51,7 @@ import com.upchiapas.komonbe.infrastructure.outbound.push.FirebaseAdminPushAdapt
 import com.upchiapas.komonbe.infrastructure.outbound.security.BCryptPasswordHasher
 import com.upchiapas.komonbe.infrastructure.outbound.security.JwtTokenProvider
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.java.Java
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
@@ -67,7 +67,7 @@ import org.koin.logger.slf4jLogger
  * Installs Koin DI and binds Hexagonal domain ports to their runtime infrastructure adapters.
  */
 fun Application.configureDI(appConfig: AppConfig) {
-    val httpClient = HttpClient(CIO) {
+    val httpClient = HttpClient(Java) {
         install(ContentNegotiation) {
             json(
                 Json {

@@ -25,6 +25,7 @@ import com.upchiapas.komonbe.infrastructure.inbound.http.dto.UnregisterDeviceRes
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.UpdateFcmTokenRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.UpdateRouteStatusRequestDto
 import com.upchiapas.komonbe.infrastructure.inbound.http.dto.UserProfileResponseDto
+import com.upchiapas.komonbe.infrastructure.inbound.http.dto.WaypointDto
 import com.upchiapas.komonbe.module
 import io.ktor.client.call.body
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -466,5 +467,44 @@ class EndToEndKtorApiTest {
         )
         assertEquals(HttpStatusCode.OK, validWebPost.status)
         assertTrue(validWebPost.bodyAsText().contains("PAGO CODI ACREDITADO"))
+
+        // 20. Driver route preview & creation with intermediate waypoint (A..Z) extends street path/distance
+        val detourPreviewResp = http.post("/api/v1/routes/preview") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+            contentType(ContentType.Application.Json)
+            setBody(
+                RoutePreviewRequestDto(
+                    originLat = 16.7528,
+                    originLng = -93.1167,
+                    destinationLat = 16.6156,
+                    destinationLng = -93.0912,
+                    waypoints = listOf(WaypointDto(16.7100, -93.1550)),
+                ),
+            )
+        }
+        assertEquals(HttpStatusCode.OK, detourPreviewResp.status)
+        val detourPreview = detourPreviewResp.body<RoutePreviewResponseDto>()
+        assertTrue(detourPreview.distanceMeters > preview.distanceMeters)
+
+        val detourRouteResp = http.post("/api/v1/routes") {
+            header(HttpHeaders.Authorization, "Bearer $driverToken")
+            contentType(ContentType.Application.Json)
+            setBody(
+                CreateRouteRequestDto(
+                    originName = "Parque Central",
+                    destinationName = "Suchiapa con desvío",
+                    originLat = 16.7528,
+                    originLng = -93.1167,
+                    destinationLat = 16.6156,
+                    destinationLng = -93.0912,
+                    waypoints = listOf(WaypointDto(16.7100, -93.1550)),
+                    departureTime = Instant.now().plusSeconds(18000).toString(),
+                    availableSeats = 3,
+                ),
+            )
+        }
+        assertEquals(HttpStatusCode.Created, detourRouteResp.status)
+        val detourRoute = detourRouteResp.body<TripRouteResponseDto>()
+        assertTrue(detourRoute.distanceKm * 1000 > preview.distanceMeters)
     }
 }

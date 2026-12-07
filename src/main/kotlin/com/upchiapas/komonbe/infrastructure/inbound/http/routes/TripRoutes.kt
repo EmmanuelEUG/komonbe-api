@@ -45,6 +45,7 @@ fun Route.tripRoutes(
                 driverId = call.userId(),
                 origin = GeoPoint(request.originLat, request.originLng),
                 destination = GeoPoint(request.destinationLat, request.destinationLng),
+                waypoints = request.waypoints.map { GeoPoint(it.lat, it.lng) },
             )
             call.respond(HttpStatusCode.OK, preview.toResponse())
         }
